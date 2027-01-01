@@ -18308,6 +18308,130 @@ def _simplify_pseudo_lines(lines):
         raise
     except Exception:
         stats["r25_error"] = stats.get("r25_error", 0) + 1
+    # Round26 真結構化深化：增量 cleanup（B1 backward 真結構化 +
+    # flag step 分開計，預算 lines/goto<=4、decl/goto<=0.25）與
+    # switch cmp+sub<=4 口徑降級 v2（WM_ 保留）。guard：goto 不增、
+    # 行數增量 <= 4*goto減少+8、唯一 callee/字串遺失 0、case 遺失
+    # 僅允許 switch 降級、orphan/missing 不增，否則還原。
+    try:
+        _r20_check_deadline()
+        if any("goto " in _l or "switch (" in _l for _l in body):
+            _snap26 = list(body)
+            _st26 = collections.Counter()
+            _g26 = _r26_load()["goto"]
+            if len(body) > 500:
+                # 大函式增量 cleanup（r25 門檻外大宗 goto 在此）
+                _trial26 = _g26.r26_pass(body, _st26)
+            else:
+                # 小函式 B1 真結構化 + simplify_fast（便宜、全啟用）
+                _trial26 = _g26.r26_backward_pass(body, _st26)
+                _trial26 = _g26.r26_simplify_fast(_trial26, _st26)
+            _trial26 = _r26_switch_downgrade(_trial26, _st26)
+            _u26b = _r18_unique_sets(_snap26)
+            _u26a = _r18_unique_sets(_trial26)
+            _g26b = _r18_goto_count(_snap26)
+            _g26a = _r18_goto_count(_trial26)
+            _case_ok26 = (_st26.get("switch_downgraded26_plain", 0)
+                          + _st26.get("switch_downgraded26_dowhile", 0) > 0
+                          or not (_u26b[2] - _u26a[2]))
+            if (_g26a <= _g26b
+                    and len(_trial26) <= len(_snap26)
+                    + 4 * max(0, _g26b - _g26a) + 8
+                    and not (_u26b[0] - _u26a[0])
+                    and not (_u26b[1] - _u26a[1])
+                    and _case_ok26
+                    and _r18_orphan_bc(_trial26)
+                    <= _r18_orphan_bc(_snap26)
+                    and _r18_missing_count(_trial26)
+                    <= _r18_missing_count(_snap26)):
+                body = _trial26
+                for _k, _v in _st26.items():
+                    if isinstance(_v, int):
+                        stats["r26_" + _k] = stats.get("r26_" + _k, 0) + _v
+                        _R26_STATS[_k] += _v
+                stats["r26_lines_delta"] = stats.get(
+                    "r26_lines_delta", 0) + len(body) - len(_snap26)
+            else:
+                stats["r26_reverted"] = stats.get("r26_reverted", 0) + 1
+    except _R20Deadline:
+        raise
+    except Exception:
+        stats["r26_error"] = stats.get("r26_error", 0) + 1
+    # Round27：CPU install（快取/預篩/batch/deadline，輸出語意不變）
+    # + backward 非T1 真結構化（不新增 flag）+ switch <=6 降級 v3。
+    # guard 同 r26：goto 不增、行數增量<=8*減少+8、遺失0、orphan/
+    # missing 不增，否則還原。
+    try:
+        _r27_ensure_cpu()
+        _r20_check_deadline()
+        if any("goto " in _l or "switch (" in _l for _l in body):
+            _snap27 = list(body); _st27 = collections.Counter()
+            _trial27 = _r27_load()["goto"].r27_backward_pass(body, _st27)
+            _code27, _sw27 = _r27_load()["queue"].apply_switch_downgrade27(
+                "\n".join(_trial27), max_cases=7)
+            _trial27 = _code27.splitlines(); _st27.update(_sw27)
+            _u27b = _r18_unique_sets(_snap27); _u27a = _r18_unique_sets(_trial27)
+            _g27b = _r18_goto_count(_snap27); _g27a = _r18_goto_count(_trial27)
+            _case_ok27 = (_st27.get("switch27_cases_preserved", 0) > 0
+                          or not (_u27b[2] - _u27a[2]))
+            if (_g27a <= _g27b
+                    and len(_trial27) <= len(_snap27) + 8*max(0,_g27b-_g27a) + 8
+                    and not (_u27b[0]-_u27a[0]) and not (_u27b[1]-_u27a[1])
+                    and _case_ok27
+                    and _r18_orphan_bc(_trial27) <= _r18_orphan_bc(_snap27)
+                    and _r18_missing_count(_trial27) <= _r18_missing_count(_snap27)):
+                body = _trial27
+                for _k,_v in _st27.items():
+                    if isinstance(_v,int):
+                        stats["r27_"+_k] = stats.get("r27_"+_k,0)+_v
+                        _R27_STATS[_k] += _v
+            else:
+                stats["r27_reverted"] = stats.get("r27_reverted",0)+1
+    except _R20Deadline:
+        raise
+    except Exception:
+        stats["r27_error"] = stats.get("r27_error",0)+1
+    # Round28：CPU 快取 install + backward tail_chain/crossed 真結構化
+    # （不新增 flag）+ switch <=7 降級。guard：goto 不增、行數增量
+    # <=12*減少+8、遺失0、orphan/missing 不增，否則還原。
+    try:
+        _r28_ensure_cpu()
+        _r20_check_deadline()
+        if any("goto " in _l or "switch (" in _l for _l in body):
+            _snap28 = list(body); _st28 = collections.Counter()
+            _labs28 = {}
+            for _i28, _l28 in enumerate(body):
+                _m28 = re.match(r"^(L_[0-9A-F]+|loc_\w+):", _l28)
+                if _m28: _labs28[_m28.group(1)] = _i28
+            _back28 = False
+            for _i28, _l28 in enumerate(body):
+                _m28 = re.search(r"goto (L_[0-9A-F]+|loc_\w+);", _l28)
+                if _m28 and _labs28.get(_m28.group(1), 10**9) < _i28:
+                    _back28 = True; break
+            _trial28 = _r28_load()["goto"].r28_backward_pass(body, _st28, deadline_s=0.15) if (_back28 and len(body) <= 3000) else list(body)
+            _code28, _sw28 = "\n".join(_trial28), {}  # switch<=7 已在 r27 道
+            _trial28 = _code28.splitlines(); _st28.update(_sw28)
+            _u28b = _r18_unique_sets(_snap28); _u28a = _r18_unique_sets(_trial28)
+            _g28b = _r18_goto_count(_snap28); _g28a = _r18_goto_count(_trial28)
+            _case_ok28 = (_st28.get("switch27_cases_preserved", 0) > 0
+                          or not (_u28b[2] - _u28a[2]))
+            if (_g28a <= _g28b
+                    and len(_trial28) <= len(_snap28) + 12*max(0,_g28b-_g28a) + 8
+                    and not (_u28b[0]-_u28a[0]) and not (_u28b[1]-_u28a[1])
+                    and _case_ok28
+                    and _r18_orphan_bc(_trial28) <= _r18_orphan_bc(_snap28)
+                    and _r18_missing_count(_trial28) <= _r18_missing_count(_snap28)):
+                body = _trial28
+                for _k,_v in _st28.items():
+                    if isinstance(_v,int):
+                        stats["r28_"+_k] = stats.get("r28_"+_k,0)+_v
+                        _R28_STATS[_k] += _v
+            else:
+                stats["r28_reverted"] = stats.get("r28_reverted",0)+1
+    except _R20Deadline:
+        raise
+    except Exception:
+        stats["r28_error"] = stats.get("r28_error",0)+1
     # Round21 補整合 flag 文字層重建（guard：佔位嚴格減少、
     # 唯一 callee/字串/case 遺失 0，否則還原）。
     try:
@@ -18945,6 +19069,19 @@ def emit_file_pseudo_c(procs, name_of=None, per_proc_kwargs=None):
         codes = _r19t_apply_file(funcs, _R19NS(), _st19)
     except Exception:
         codes = [f["code"] for f in funcs]
+    try:
+        # Round27 強證據 arg 型別（support>=2 一致，推定明標）
+        codes, _st27t, _applied27 = _r27_load()["queue"].apply_strong_arg_types(
+            codes, [f["name"] for f in funcs])
+        for _k,_v in _st27t.items():
+            if isinstance(_v,int): _R27_STATS["type_"+_k] += _v
+    except Exception:
+        _R27_STATS["type_error"] += 1
+    try:
+        # Round28 強證據 arg 型別第二道（ptr/handle，推定明標）
+        codes = _r28_apply_types(codes, [f["name"] for f in funcs])
+    except Exception:
+        _R28_STATS["type_error"] += 1
     try:
         # Round22 弱型別層：預設 show=False 輸出不變、不混入
         # specific 計數；--show-weak-types 才顯示（推定明標）。
@@ -62015,3 +62152,9763 @@ def _r25_unpack_lzx(data):
                      "歷史流通樣本未驗證；minalloc推定0"}
     return out, uinfo
 
+
+# ---------------------------------------------------------------------------
+# Round26 整合：真結構化 B1 backward + 增量 cleanup 預算、switch
+# cmp+sub<=4 口徑降級 v2、完全不能解項（VB4 descriptor v2/QB 連結/
+# LZX 歷史不存在查證/DFM NE 實驗/LE type6）、未解佇列分級。
+# 原型原文內嵌命名空間、lazy exec；推定/flag 明標。
+# ---------------------------------------------------------------------------
+
+_R26_SRC_GOTO = r'''#!/usr/bin/env python3
+"""Win16 反編譯器第二十六輪原型 A：真結構化深化（backward 殘餘
+＋cleanup 大函式增量預算）。
+
+只做原型與量化，不改主程式 work/win16_decompiler.py（62,017 行）。
+樣本只靜態分析、絕不執行；無樣本專用模板；推定/flag 明標；
+真結構化與 flag 物化分開計；guard 嚴格不退步（goto 不增、唯一
+callee/字串/case 真遺失 0、orphan/missing 不增、brace 平衡不變）。
+
+背景（第二十五輪）：goto 1,848 持平（87% flag 明標）、backward
+殘餘 972（52.6%）、cleanup/true 僅 ≤500 行函式啟用（大函式
+174 支持 goto 983＝53%，未攻）、flag 佔位 15,303。本原型輸入為
+r25 ours_out/*.funcs.json 最終輸出，管線中段形狀不同，文字層
+收益為 proxy 明標（同 r25 口徑）。
+
+招式（真結構化，不新增旗標）：
+  B1 loop_wrap_bc_goto：backward 同標籤 goto 群（標籤 stack 為
+     goto stack 前綴、crossed 無 loop/do，switch/if/block 可）以
+     while(1){...continue;...break;} 包裹 [標籤, break_pos)。
+     r23/r24 T1 因區內 break/continue 捕獲（目標為外層
+     loop/switch，包裹後會被新迴圈捕獲）整群拒絕；本招把被捕獲
+     的 break 改 goto 外層迴圈/switch 結束後新標籤、continue
+     （僅 while 迴圈）改 goto 迴圈 header 前新標籤，淨 goto
+     減少（群 goto 數 - bc 數 > 0）才套用。新標籤用 L_<hex>
+     形狀使 goto 計數誠實（不靠計數口徑藏 goto）。case 歸屬
+     外層 switch、宣告 scope 外溢、do/for continue、orphan bc、
+     bc 行形狀不乾淨皆拒絕。bc=0 時退化為 T1（單 cond 同 stack
+     用 do-while，其餘 while_continue），stats 分開計。
+  B2 simplify_fast：r25 simplify 的便宜預篩版。線性掃描無候選
+     形狀（死標籤/巢狀 wrap/empty-if/布林重複/重複 reset/
+     oracle 旗標候選）時直接回傳，不做 Parsed 與固定點迭代；
+     有候選才委派 r25_simplify_pass，輸出與 r25 版一致（預篩為
+     候選形狀的超集，見 _simplify_candidates）。大函式多數無
+     候選時省下整段 simplify CPU。
+
+cleanup 大函式增量策略（flag 物化與真結構化分開計）：
+  r26_cleanup_incremental 逐 step 試跑單輪 pass（B1 backward →
+  r24 true 單輪 → r23 flag 單輪 → r22 單輪，依序取第一個有
+  進展者），每 step 以累計預算驗收：goto 嚴格減少、累計行數
+  增量 ≤ lines_per_goto × 累計 goto 減少、累計旗標宣告增量
+  ≤ decl_per_goto × 累計 goto 減少、CPU flag 佔位不增。通過
+  才保留該 step（部分收益不因後續 step 超預算而整函式作廢，
+  與 r25 cleanup_budgeted 全有全無相對）；不過預算的 pass 標記
+  暫停、其他 pass 有進展後再試。max_steps 依函式大小分級、
+  deadline_s 以 process_time 檢查（step 之間），防大函式尾端
+  CPU。結尾 simplify_fast 收尾，整函式 guard 不過還原原 lines。
+
+評估後不做（明標）：backward jump-into-loop/switch 深巢狀
+（entered loop_loop_loop 等）與 jump-into-if 大 segment 真結構化
+需 flag oracle 或大複製（max_dup 24→160 子集僅再 -6 goto、
+行數 +411，邊際遞減）；missing label 314 文字層無落點不可
+結構化；net goto 非正的 bc 交換（back1/bc1、back4/bc4 等）
+不套用（goto 不降、行數反增）。
+"""
+import collections
+import os
+import re
+import sys
+import time
+
+goto22 = _GOTO22  # 整合注入
+goto23 = _GOTO23
+goto24 = _GOTO24
+goto25 = _GOTO25
+
+Parsed = goto22.Parsed
+audit = goto22.audit
+metrics = goto25.metrics
+
+TRUE_KINDS = ("loop_wrap", "loop_wrap_bc_goto", "do_while_bc")
+FLAG_KINDS = ("flag_backward_wrap", "jump_into_if", "cond",
+              "uncond", "flag_exit", "flag_oracle_into",
+              "flag_oracle_exit")
+
+
+# ------------------------------------------------------------------
+# B1 loop_wrap_bc_goto
+# ------------------------------------------------------------------
+def _bc_target_frame(p, i, kind):
+    """break/continue 在第 i 行的目標 frame id（無則 None）。"""
+    for fid in reversed(p.stack_of(i)):
+        k = p.frame(fid).kind
+        if kind == "break" and k in ("loop", "do", "switch"):
+            return fid
+        if kind == "continue" and k in ("loop", "do"):
+            return fid
+    return None
+
+
+def _new_label(lines, target, tag):
+    """產生不衝突的 L_<hex> 標籤（goto 計數口徑內，誠實計）。"""
+    text = "\n".join(lines)
+    base = "L_26%s%s" % (tag, target[2:])
+    cand, n = base, 0
+    while re.search(r"\b%s\b" % re.escape(cand), text):
+        n += 1
+        cand = "%s%X" % (base, n)
+    return cand
+
+
+def _plan_b1(p, lines, target, group, stats, max_lines_per_goto):
+    """group: [(i, cond)] 同標籤 backward clean goto。
+    回傳 (net, region_len, apply_fn) 或 None。"""
+    j = p.labels.get(target)
+    if j is None:
+        return None
+    ls = p.stack_of(j)
+    break_pos = j
+    for i, _c in group:
+        gs = p.stack_of(i)
+        if gs[:len(ls)] != ls:
+            stats["reject_b1_not_prefix"] += 1
+            return None
+        crossed = [p.frame(f) for f in gs[len(ls):]]
+        if any(f.kind in ("loop", "do") for f in crossed):
+            stats["reject_b1_crossed_loop"] += 1
+            return None
+        pos = p.stmt_end_i(crossed[0]) + 1 if crossed else i + 1
+        break_pos = max(break_pos, pos)
+    if break_pos >= len(lines) or p.stack_of(break_pos) != ls:
+        stats["reject_b1_break_pos"] += 1
+        return None
+    # 區內掃描：case 歸屬、被捕獲 bc
+    ls_set = set(ls)
+    bc_out = []          # (i, kind, target_fid)
+    for i in range(j, break_pos):
+        s = p.stripped[i]
+        if goto22.CASE_RE.match(s):
+            sw = [f for f in p.stack_of(i)
+                   if p.frame(f).kind == "switch"]
+            if not sw or sw[-1] in ls_set:
+                stats["reject_b1_case_outer"] += 1
+                return None
+        if "break;" in s or "continue;" in s:
+            for kind in goto22.BC_RE.findall(s):
+                fid = _bc_target_frame(p, i, kind)
+                if fid is None:
+                    stats["reject_b1_bc_orphan"] += 1
+                    return None
+                if fid in ls_set:
+                    bc_out.append((i, kind, fid))
+    net = len(group) - len(bc_out)
+    if net <= 0:
+        stats["reject_b1_net_nonpos"] += 1
+        return None
+    # 宣告 scope：區內宣告在 break_pos 後被使用 -> 包裹後 scope 縮小
+    last = goto24._last_use(p)
+    for name in goto24._decl_names_range(p, j, break_pos):
+        if last.get(name, -1) >= break_pos:
+            stats["reject_b1_decl_scope"] += 1
+            return None
+    # bc 行形狀與標籤插入點
+    bc_labels = {}       # (kind, fid) -> label
+    inserts = []         # (pos, text) 新標籤行
+    bc_replace = {}      # i -> new line
+    for i, kind, fid in bc_out:
+        line = lines[i]
+        if '"' in line or "/*" in line or "goto " in line:
+            stats["reject_b1_bc_shape"] += 1
+            return None
+        if len(goto22.BC_RE.findall(p.stripped[i])) != 1:
+            stats["reject_b1_bc_shape"] += 1
+            return None
+        key = (kind, fid)
+        if key not in bc_labels:
+            fr = p.frame(fid)
+            if kind == "break":
+                pos = p.stmt_end_i(fr) + 1
+                if pos >= len(lines):
+                    stats["reject_b1_bc_exit_pos"] += 1
+                    return None
+                lab = _new_label(lines, target, "B")
+                indent = p.indent_of(fr.open_i)
+            else:  # continue：僅 while（label 在 header 前重查 cond）
+                if fr.kind != "loop" or not p.stripped[
+                        fr.open_i].strip().startswith("while"):
+                    stats["reject_b1_continue_kind"] += 1
+                    return None
+                pos = fr.open_i
+                lab = _new_label(lines, target, "C")
+                indent = p.indent_of(fr.open_i)
+            bc_labels[key] = lab
+            inserts.append((pos, "%s%s:" % (indent, lab)))
+        bc_replace[i] = re.sub(r"\b%s;" % kind,
+                               "goto %s;" % bc_labels[key], line,
+                               count=1)
+    all_incoming = p.incoming[target] == len(group)
+    single_cond = (len(group) == 1 and group[0][1]
+                   and p.stack_of(group[0][0]) == ls
+                   and not bc_out)
+    # 行數增量估計（誠實預算）
+    if single_cond:
+        lines_delta = 1 - (1 if all_incoming else 0)
+    else:
+        lines_delta = 3 + len(inserts) - (1 if all_incoming else 0)
+    if lines_delta > max_lines_per_goto * net:
+        stats["reject_b1_lines_budget"] += 1
+        return None
+
+    def apply():
+        indent = p.indent_of(j + 1) if j + 1 < len(lines) else ""
+        replace = dict(bc_replace)
+        remove = set()
+        ins = list(inserts)
+        if single_cond:
+            i, cond = group[0]
+            ins.append((j, "%sdo {  /* r26 loop head %s */"
+                        % (indent, target)))
+            replace[i] = "%s} while (%s);" % (indent, cond)
+            kind = "do_while_bc"
+        else:
+            ins.append((j, "%swhile (1) {  /* r26 loop head %s */"
+                        % (indent, target)))
+            for i, cond in group:
+                gi = p.indent_of(i)
+                replace[i] = ("%sif (%s) continue;" % (gi, cond)
+                              if cond else "%scontinue;" % gi)
+            ins.append((break_pos, "%sbreak;" % (indent + "    ")))
+            ins.append((break_pos, "%s}" % indent))
+            kind = "loop_wrap_bc_goto" if bc_out else "loop_wrap"
+        if all_incoming:
+            remove.add(j)
+        # 組裝：inserts 以 (pos, 序) 排序，同 pos 保持加入序；
+        # break/close 兩行同 pos 序正確（break 先）。
+        ins_sorted = sorted(enumerate(ins),
+                            key=lambda t: (t[1][0], t[0]))
+        out, ptr = [], 0
+        # 以 pos 分組插入
+        by_pos = collections.defaultdict(list)
+        for _ord, (pos, text) in ins_sorted:
+            by_pos[pos].append(text)
+        for idx in range(len(lines) + 1):
+            if idx in by_pos:
+                out.extend(by_pos[idx])
+            if idx >= len(lines):
+                break
+            if idx in remove:
+                continue
+            out.append(replace.get(idx, lines[idx]))
+        return out, kind, len(group), len(bc_out)
+
+    return net, break_pos - j, apply
+
+
+def r26_backward_pass(lines, stats=None, max_lines_per_goto=4.0,
+                      max_groups=64, deadline_s=None):
+    """backward 真結構化（B1）。純 lines->lines；整函式 guard
+    不過還原原 lines。stats 鍵 applied_loop_wrap /
+    applied_loop_wrap_bc_goto / applied_do_while_bc（以轉換
+    goto 數計）、bc_to_goto（改成 goto 的 bc 數，淨減少 =
+    applied 合計 - bc_to_goto）、reject_b1_*。"""
+    if stats is None:
+        stats = collections.Counter()
+    orig = list(lines)
+    if not any("goto " in l for l in orig):
+        return orig
+    t0 = time.process_time()
+    cur = list(orig)
+    applied_any = False
+    for _ in range(max_groups):
+        if deadline_s is not None and \
+                time.process_time() - t0 > deadline_s:
+            stats["backward_deadline_hit"] += 1
+            break
+        p = Parsed(cur)
+        groups = collections.defaultdict(list)
+        unclean_back = set()
+        for i, line in enumerate(cur):
+            if "goto" not in line:
+                continue
+            m = goto22.GOTO_LINE_RE.match(p.stripped[i].rstrip())
+            for tgt in goto22.GOTO_ANY_RE.findall(p.stripped[i]):
+                j = p.labels.get(tgt)
+                if j is None or i <= j:
+                    continue
+                if m and m.group(3) == tgt:
+                    cond = m.group(2)
+                    mo = goto22.GOTO_LINE_RE.match(line)
+                    if mo:
+                        cond = mo.group(2)
+                    groups[tgt].append((i, cond))
+                else:
+                    unclean_back.add(tgt)
+        best = None
+        round_stats = collections.Counter()
+        for tgt, group in groups.items():
+            if tgt in unclean_back:
+                round_stats["reject_b1_unclean_back"] += 1
+                continue
+            plan = _plan_b1(p, cur, tgt, group, round_stats,
+                            max_lines_per_goto)
+            if plan is None:
+                continue
+            net, region, apply = plan
+            key = (net, -region)
+            if best is None or key > best[0]:
+                best = (key, apply)
+        if best is None:
+            for k, v in round_stats.items():
+                stats[k] += v
+            break
+        new, kind, converted, bc_n = best[1]()
+        # 單步 guard：goto 嚴格減少、orphan/missing 不增、brace 同
+        au = audit(cur, new)
+        if not (au["goto_after"] < au["goto_before"]
+                and au["orphan_after"] <= au["orphan_before"]
+                and au["missing_after"] <= au["missing_before"]
+                and au["brace_balance_after"]
+                == au["brace_balance_before"]
+                and not au["callee_lost"] and not au["string_lost"]
+                and not au["case_lost"]):
+            stats["reject_b1_guard"] += 1
+            break
+        stats["applied_" + kind] += converted
+        stats["plans_" + kind] += 1
+        if bc_n:
+            stats["bc_to_goto"] += bc_n
+        cur = new
+        applied_any = True
+    if applied_any:
+        au = audit(orig, cur)
+        if not goto22.audit_ok(au):
+            stats["guard_reverted_func"] += 1
+            return orig
+    return cur
+
+
+# ------------------------------------------------------------------
+# B2 simplify_fast（預篩）
+# ------------------------------------------------------------------
+def _simplify_candidates(lines):
+    """r25 simplify 候選形狀線性掃描（超集：有候選不保證有
+    變化，無候選保證 r25 simplify 無變化）。"""
+    refs = set()
+    for l in lines:
+        if "goto " in l:
+            refs.update(goto25.GOTO_REF_RE.findall(
+                goto22.strip_code(l)))
+    meaningful = [(i, l) for i, l in enumerate(lines)
+                  if l.strip() and not l.strip().startswith("/*")]
+    prev_reset = None
+    for pos, (i, l) in enumerate(meaningful):
+        s = goto22.strip_code(l).strip()
+        # S1 死標籤
+        if l.rstrip().endswith(":"):
+            m = goto25.LABEL_LINE_RE.match(l)
+            if m and m.group(1) not in refs:
+                return True
+        # S2 巢狀 wrap：wrap 後第一有意義行也是 wrap
+        if goto25.WRAP_RE.match(l) and pos + 1 < len(meaningful) \
+                and goto25.WRAP_RE.match(meaningful[pos + 1][1]):
+            return True
+        # S6 empty-if
+        if s.startswith("if (") and s.endswith("{") \
+                and pos + 1 < len(meaningful):
+            ns = goto22.strip_code(
+                meaningful[pos + 1][1]).strip()
+            if ns in ("}", "} else {"):
+                return True
+        # S5 布林化簡候選（與 r25 同條件精確核對）
+        if ("||" in s or "&&" in s or "!(" in s) and \
+                re.match(r"(?:\}\s*)?(?:else\s+)?(?:if|while)\s*\(",
+                         s) and s.endswith("{"):
+            kw = "while" if re.search(r"\bwhile\s*\(", s) else "if"
+            cond = goto22._cond_of(s, kw)
+            if cond and ";" not in cond and goto25._bool_worth(cond) \
+                    and len(goto25.simplify_bool(cond)) < len(cond):
+                return True
+        # S7 重複 reset（相鄰有意義行）
+        m = re.match(r"(_r\d+_\w+) = 0;$", s)
+        if m and prev_reset == m.group(1):
+            return True
+        prev_reset = m.group(1) if m else None
+    # S3 死旗標（無讀取且 set 形狀可消除）/ S4 cond-retro
+    # （單一 cond-set、純、CPU 佔位預算內）精確候選
+    decls, uses = goto25._flag_uses(lines)
+    for flag in decls:
+        _d, sets, _r, reads = goto25._classify_uses(
+            lines, flag, uses[flag])
+        if not reads:
+            ok = True
+            for i in sets:
+                t = goto22.strip_code(lines[i]).strip()
+                if not (re.match(
+                        r"if \(.+\) \{ %s = 1;( break;)? \}$" % flag,
+                        t) or re.match(r"%s = 1;( break;)?$" % flag, t)):
+                    ok = False
+                    break
+            if ok and (sets or _r):
+                return True
+            continue
+        if len(sets) != 1:
+            continue
+        t = goto22.strip_code(lines[sets[0]]).strip()
+        m = re.match(r"if \((.+)\) \{ %s = 1; \}$" % flag, t)
+        if not m or not goto22.pure_cond(m.group(1)):
+            continue
+        if any("%s = 0;" % flag in goto22.strip_code(lines[i])
+               for i in reads):
+            continue
+        cpu = len(goto25.CPU_FLAG_RE.findall(m.group(1)))
+        if cpu * len(reads) <= cpu:
+            return True
+    return False
+
+
+def r26_simplify_fast(lines, stats=None):
+    """預篩版 simplify：無候選直接回傳（stats
+    simplify_fast_skip），有候選委派 r25_simplify_pass。"""
+    if stats is None:
+        stats = collections.Counter()
+    if not _simplify_candidates(lines):
+        stats["simplify_fast_skip"] += 1
+        return list(lines)
+    stats["simplify_fast_delegate"] += 1
+    return goto25.r25_simplify_pass(lines, stats)
+
+
+# ------------------------------------------------------------------
+# 增量 cleanup（大函式預算/增量策略）
+# ------------------------------------------------------------------
+
+def _plan_step_guard(cur, trial, cur_info=None):
+    """單 plan guard（goto 嚴格減少、orphan/missing 不增、brace
+    同、唯一遺失 0）。cur_info=(cheap_metrics, unique_sets)
+    可由呼叫端快取，避免每 plan 重解析 cur。"""
+    if cur_info is None:
+        cur_info = (goto22._cheap_metrics(Parsed(cur)),
+                    goto22.unique_sets(cur))
+    cb, (cc, cs, ck) = cur_info
+    tp = Parsed(trial)
+    ca = goto22._cheap_metrics(tp)
+    tc, ts, tk = goto22.unique_sets(trial)
+    return (ca["goto"] < cb["goto"]
+            and ca["orphan"] <= cb["orphan"]
+            and ca["missing"] <= cb["missing"]
+            and ca["brace_balance"] == cb["brace_balance"]
+            and not (cc - tc) and not (cs - ts) and not (ck - tk))
+
+
+def _flag23_plan_step(lines, stats, budget_ok):
+    """r23 單 plan 增量步：候選 plan 依成本（inserts+replacement
+    行數）升序逐一試套，累計預算+guard 通過的第一支才套用；
+    無一通過回傳原 lines（整批 round 被預算拒時仍可挑便宜
+    plan，大函式 PRE2 形狀）。"""
+    p = Parsed(lines)
+    cand_stats = collections.Counter()
+    plans = goto23._candidates(p, lines, cand_stats,
+                               allow_flag=True, max_dup=24)
+    if not plans:
+        return list(lines)
+    def cost(pl):
+        return (len(pl.inserts)
+                + sum(len(v) for v in pl.replacements.values()))
+    cur_info = (goto22._cheap_metrics(p), goto22.unique_sets(lines))
+    for pl in sorted(plans, key=cost):
+        trial = goto23._apply(lines, [pl])
+        if trial == lines:
+            continue
+        if budget_ok(trial) and _plan_step_guard(
+                lines, trial, cur_info):
+            stats["applied_" + pl.kind] += pl.converted
+            stats["plans_" + pl.kind] += 1
+            if pl.flag:
+                stats["flags_declared"] += 1
+            return trial
+        stats["reject_plan_budget_" + pl.kind] += 1
+    return list(lines)
+
+
+def _flag22_plan_step(lines, stats, budget_ok):
+    """r22 單 plan 增量步（同 _flag23_plan_step 策略）。"""
+    p = Parsed(lines)
+    cand_stats = collections.Counter()
+    plans = []
+    for i, line in enumerate(lines):
+        if "goto" not in line:
+            continue
+        m = goto22.GOTO_LINE_RE.match(p.stripped[i])
+        if not m:
+            continue
+        cond, target = m.group(2), m.group(3)
+        mo = goto22.GOTO_LINE_RE.match(line)
+        if mo:
+            cond = mo.group(2)
+        pl = goto22._plan_forward(p, i, cond, target, cand_stats,
+                                  max_region=2000, max_wraps=None,
+                                  allow_jump_into=True)
+        if pl is not None:
+            plans.append(pl)
+    if not plans:
+        return list(lines)
+    def cost(pl):
+        return len(pl.inserts) + len(pl.replacement or [])
+    cur_info = (goto22._cheap_metrics(p), goto22.unique_sets(lines))
+    for pl in sorted(plans, key=lambda q: (cost(q), q.region)):
+        trial = goto22._apply_plans(lines, [pl])
+        if trial == lines:
+            continue
+        if budget_ok(trial) and _plan_step_guard(
+                lines, trial, cur_info):
+            stats["applied_" + pl.kind] += 1
+            if pl.flag:
+                stats["flags_declared"] += 1
+            return trial
+        stats["reject_plan_budget_" + pl.kind] += 1
+    return list(lines)
+
+
+def _default_max_steps(n_lines):
+    if n_lines <= 500:
+        return 48
+    if n_lines <= 2000:
+        return 40
+    return 32
+
+
+def r26_cleanup_incremental(lines, stats=None,
+                            lines_per_goto=4.0,
+                            decl_per_goto=0.25,
+                            max_steps=None, deadline_s=None,
+                            allow_flag=True):
+    """逐 step 預算驗收的 cleanup。純 lines->lines。
+
+    預算（累計相對原 lines）：goto 嚴格減少、行數增量
+    ≤ lines_per_goto×goto 減少、旗標宣告增量
+    ≤ decl_per_goto×goto 減少、CPU flag 佔位不增。step 順序
+    B1 backward（真）→ r24 true 單輪（真）→ r23 flag 單輪 →
+    r22 單輪（flag，allow_flag=False 時跳過後兩者）。
+    stats：inc_accept_<pass>/inc_reject_budget_<pass>/
+    inc_exhausted_<pass>/inc_deadline_hit，applied_* 沿用各
+    pass 鍵（真/flag 分開計），guard_reverted_func。
+    整函式 guard（goto 不增、唯一遺失 0、orphan/missing 不增、
+    brace 同、佔位不增、empty-if 不增）不過還原原 lines；
+    無 step 接受時仍嘗試 simplify_fast（行數/宣告不增才保留）。
+    """
+    if stats is None:
+        stats = collections.Counter()
+    orig = list(lines)
+    if max_steps is None:
+        max_steps = _default_max_steps(len(orig))
+    t0 = time.process_time()
+    m0 = metrics(orig)
+    cur = list(orig)
+    accepted = 0
+
+    def budget_ok(trial):
+        mt = metrics(trial)
+        red = m0["goto"] - mt["goto"]
+        if red <= 0:
+            return False
+        return (mt["lines"] - m0["lines"] <= lines_per_goto * red
+                and mt["flag_decl"] - m0["flag_decl"]
+                <= decl_per_goto * red
+                and mt["flag_placeholder"] <= m0["flag_placeholder"])
+
+    if m0["goto"] == 0:
+        # 無 goto：只做 simplify_fast（省各 pass Parsed）
+        tst = collections.Counter()
+        trial = r26_simplify_fast(cur, tst)
+        mt = metrics(trial)
+        if (mt["lines"] <= m0["lines"]
+                and mt["flag_decl"] <= m0["flag_decl"]):
+            stats.update(tst)
+            return trial
+        return orig
+    passes = [
+        ("backward", lambda c, s: r26_backward_pass(
+            c, s, max_lines_per_goto=max(lines_per_goto, 1.0),
+            max_groups=8)),
+        ("true24", lambda c, s: goto24.r24_goto_pass(
+            c, s, allow_flag=False, max_dup=24, max_rounds=1)),
+    ]
+    if allow_flag:
+        passes += [
+            ("flag23", lambda c, s: _flag23_plan_step(
+                c, s, budget_ok)),
+            ("flag22", lambda c, s: _flag22_plan_step(
+                c, s, budget_ok)),
+        ]
+    exhausted = set()
+    for _step in range(max_steps):
+        if deadline_s is not None and \
+                time.process_time() - t0 > deadline_s:
+            stats["inc_deadline_hit"] += 1
+            break
+        progressed = False
+        for name, fn in passes:
+            if name in exhausted:
+                continue
+            if deadline_s is not None and \
+                    time.process_time() - t0 > deadline_s:
+                stats["inc_deadline_hit"] += 1
+                break
+            tst = collections.Counter()
+            trial = fn(cur, tst)
+            if trial == cur:
+                exhausted.add(name)
+                stats["inc_exhausted_" + name] += 1
+                continue
+            if budget_ok(trial):
+                cur = trial
+                stats.update(tst)
+                stats["inc_accept_" + name] += 1
+                accepted += 1
+                progressed = True
+                exhausted.clear()
+                break
+            exhausted.add(name)
+            stats["inc_reject_budget_" + name] += 1
+        if not progressed:
+            break
+    # simplify 收尾（不增 goto/行數/宣告才保留）
+    tst = collections.Counter()
+    trial = r26_simplify_fast(cur, tst)
+    mc, mt = metrics(cur), metrics(trial)
+    if (mt["goto"] <= mc["goto"] and mt["lines"] <= mc["lines"]
+            and mt["flag_decl"] <= mc["flag_decl"]
+            and mt["flag_placeholder"] <= mc["flag_placeholder"]):
+        cur = trial
+        stats.update(tst)
+    if cur == orig:
+        return orig
+    au = audit(orig, cur)
+    mt = metrics(cur)
+    if not (au["goto_after"] <= au["goto_before"]
+            and not au["callee_lost"] and not au["string_lost"]
+            and not au["case_lost"]
+            and au["orphan_after"] <= au["orphan_before"]
+            and au["missing_after"] <= au["missing_before"]
+            and au["brace_balance_after"]
+            == au["brace_balance_before"]
+            and mt["flag_placeholder"] <= m0["flag_placeholder"]
+            and mt["empty_if"] <= m0["empty_if"]):
+        stats["guard_reverted_func"] += 1
+        return orig
+    stats["inc_accepted_steps"] += accepted
+    return cur
+
+
+def r26_true_pass(lines, stats=None, lines_per_goto=4.0,
+                  deadline_s=None):
+    """真結構化版（不新增旗標）：B1 + r24 true + simplify_fast，
+    增量預算驗收（decl_per_goto=0）。"""
+    return r26_cleanup_incremental(
+        lines, stats, lines_per_goto=lines_per_goto,
+        decl_per_goto=0.0, deadline_s=deadline_s, allow_flag=False)
+
+
+def r26_pass(lines, stats=None, lines_per_goto=4.0,
+             decl_per_goto=0.25, deadline_s=None):
+    """建議整合入口：增量 cleanup（含真結構化 step）+ simplify。
+    預算預設為量化後建議值，取捨待拍板（見 README）。"""
+    return r26_cleanup_incremental(
+        lines, stats, lines_per_goto=lines_per_goto,
+        decl_per_goto=decl_per_goto, deadline_s=deadline_s,
+        allow_flag=True)
+'''
+
+_R26_SRC_TYPES = r'''#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Win16 反編譯器第二十六輪原型 D：switch/邊界/型別/CPU。
+
+只讀 reports/round25/ours_out/*.funcs.json＋ours.json 偽 C 文本，
+靜態分析、不執行樣本、不改主程式 work/win16_decompiler.py。
+推定一律明標；分母一律明示；文本層證據限制見 README.md。
+
+整合介面（供主程式整合輪取用，皆為純函式/可選 monkeypatch）：
+- downgrade_eligible26(sw, max_cases=4) / switch_to_ifelse26(sw)
+  取代 _r25_switch_downgrade 內的 types.downgrade_eligible/
+  switch_to_ifelse；WM_ case 一律保留 switch（在 eligible 內擋）。
+- classify_boundaries(funcs) -> 互斥分類 dict（指標拆分用）。
+- type_new_evidence(funcs, ours) -> 新證據候選（強/弱分開計）。
+- install_cpu_opt(module) -> stats dict；guard 指標內容快取＋
+  _b4_strip lru_cache，輸出逐字不變（子集 sha 驗證見 --cpu）。
+
+重跑：python3 analyze26.py            （寫 results.json，CPU 段 not_run）
+      python3 analyze26.py --cpu      （加跑 profile＋A/B 子集 bench）
+測試：python3 -m unittest test_round26_types -v
+"""
+import collections
+import functools
+import glob
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OURS_OUT = os.path.join(HERE, "..", "round25", "ours_out")
+BASE = os.path.join(HERE, "..", "..")
+GENERIC_TYPES = {"int", "long", "double", "unsigned char", "void", ""}
+
+
+def _typed(t):
+    """與主程式 _R19T_GENERIC 同口徑：generic 不算已型別。"""
+    return t not in GENERIC_TYPES
+
+
+# ---------------------------------------------------------------- 載入
+def load_funcs(ours_out=OURS_OUT):
+    out = []
+    for fn in sorted(glob.glob(os.path.join(ours_out, "*.funcs.json"))):
+        fname = os.path.basename(fn)[:-len(".funcs.json")]
+        with open(fn, encoding="utf-8") as fh:
+            for f in json.load(fh):
+                hdr = re.match(
+                    r"/\* seg(\d+):([0-9A-Fa-f]+)\.\.([0-9A-Fa-f]+)"
+                    r"\s+frame=(\d+)\s+arg_bytes=(\d+)", f["code"])
+                out.append(dict(
+                    file=fname, name=f["name"], seg=f["seg"],
+                    start=f["start"], insns=f["insns"], code=f["code"],
+                    end=int(hdr.group(3), 16) if hdr else None,
+                    frame=int(hdr.group(4)) if hdr else None,
+                    arg_bytes=int(hdr.group(5)) if hdr else None))
+    return out
+
+
+def load_ours(ours_out=OURS_OUT):
+    with open(os.path.join(ours_out, "ours.json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+# ---------------------------------------------------------------- switch 解析
+def _match_brace(code, k):
+    depth = 0
+    for e in range(k, len(code)):
+        if code[e] == "{":
+            depth += 1
+        elif code[e] == "}":
+            depth -= 1
+            if depth == 0:
+                return e, True
+    return len(code) - 1, False
+
+
+def parse_switches(code):
+    """同 r25 口徑：kind 來自「switch 還原」註解（往前 400 字元回收）。"""
+    out = []
+    for m in re.finditer(r"\bswitch\s*\(", code):
+        i = m.end() - 1
+        depth, j = 0, i
+        while j < len(code):
+            if code[j] == "(":
+                depth += 1
+            elif code[j] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        expr = code[i + 1:j].strip()
+        k = code.find("{", j)
+        if k < 0:
+            continue
+        e, balanced = _match_brace(code, k)
+        body = code[k + 1:e]
+        cases, has_def, d = [], False, 0
+        for tm in re.finditer(r"[{}]|\bcase\s+([^:;]+):|\bdefault\s*:", body):
+            t = tm.group(0)
+            if t == "{":
+                d += 1
+            elif t == "}":
+                d -= 1
+            elif d == 0:
+                if t.startswith("case"):
+                    cases.append(tm.group(1).strip())
+                else:
+                    has_def = True
+        pre = code[max(0, m.start() - 400):m.start()]
+        ann = list(re.finditer(r"switch 還原: ([a-z_]+), ([^*]*)\*/", pre))
+        out.append(dict(
+            expr=expr, cases=cases, default=has_def, body=body,
+            kind=ann[-1].group(1) if ann else "unannotated",
+            ann=ann[-1].group(2).strip() if ann else "",
+            start=m.start(), end=e, balanced=balanced))
+    return out
+
+
+def case_parts(body):
+    """回傳 (pre_case_text, [(label, body_text)])，label='default' 表預設。"""
+    parts, d, last, label = [], 0, None, None
+    pre_end = None
+    for tm in re.finditer(r"[{}]|\bcase\s+([^:;]+):|\bdefault\s*:", body):
+        t = tm.group(0)
+        if t == "{":
+            d += 1
+        elif t == "}":
+            d -= 1
+        elif d == 0:
+            if label is None:
+                pre_end = tm.start()
+            else:
+                parts.append((label, body[last:tm.start()]))
+            label = tm.group(1).strip() if t.startswith("case") else "default"
+            last = tm.end()
+    if label is not None:
+        parts.append((label, body[last:]))
+    pre = body[:pre_end] if pre_end is not None else body
+    return pre, parts
+
+
+def _strip_strings_comments(text):
+    text = re.sub(r'/\*.*?\*/', lambda m: " " * len(m.group(0)),
+                  text, flags=re.S)
+    text = re.sub(r'"(?:[^"\\]|\\.)*"', lambda m: " " * len(m.group(0)), text)
+    text = re.sub(r"'(?:[^'\\]|\\.)*'", lambda m: " " * len(m.group(0)), text)
+    return text
+
+
+def classify_break_continue(text):
+    """分類 body 內 break/continue 的目標（文本層保守判定）。
+
+    回傳 dict(switch_breaks, outer_continues, inner_breaks, inner_continues)。
+    switch_break = 最近包圍者不是 loop/switch/do 的 break（目標為本 switch）；
+    outer_continue = 不在任何 loop/do 內的 continue（目標為外層迴圈）。
+    無大括號迴圈（while(x) break;）會被保守誤判為 switch_break/
+    outer_continue——只會多拒絕、不會誤放行（明標）。
+    """
+    s = _strip_strings_comments(text)
+    stack = []          # block kinds: loop/switch/do/plain
+    seg_start = 0       # 上一個 ; { } 之後的位置（判 block header）
+    res = dict(switch_breaks=0, outer_continues=0,
+               inner_breaks=0, inner_continues=0)
+    for m in re.finditer(r"[{};]|\b(break|continue)\s*;", s):
+        t = m.group(0)
+        if t == "{":
+            header = s[seg_start:m.start()]
+            if re.search(r"\bswitch\s*\(", header):
+                kind = "switch"
+            elif re.search(r"\b(?:while|for)\s*\(", header):
+                kind = "loop"
+            elif re.search(r"\bdo\b", header):
+                kind = "do"
+            else:
+                kind = "plain"
+            stack.append(kind)
+            seg_start = m.end()
+        elif t == "}":
+            if stack:
+                stack.pop()
+            seg_start = m.end()
+        elif t == ";":
+            seg_start = m.end()
+        elif m.group(1) == "break":
+            if any(k in ("loop", "switch", "do") for k in stack):
+                res["inner_breaks"] += 1
+            else:
+                res["switch_breaks"] += 1
+            seg_start = m.end()
+        else:
+            if any(k in ("loop", "do") for k in stack):
+                res["inner_continues"] += 1
+            else:
+                res["outer_continues"] += 1
+            seg_start = m.end()
+    return res
+
+
+def _terminates(text):
+    """group body 是否以 break/return/goto/continue 結尾（無 fallthrough）。"""
+    s = _strip_strings_comments(text).strip()
+    return bool(re.search(r"\b(?:break|continue)\s*;$", s)
+                or re.search(r"\breturn\b[^;{}]*;$", s)
+                or re.search(r"\bgoto\s+\w+\s*;$", s))
+
+
+def switch_transform26(sw):
+    """switch -> if-else 鏈（v2 安全擴大）；不安全回傳 (None, reason)。
+
+    相對 r25 transform 的擴大（皆保語意，逐項見 README）：
+    - goto / 標籤 / 巢狀 switch：原樣保留於 if-else body（目標不變）。
+    - outer continue：plain if-else 保留（目標仍為外層迴圈）。
+    - 非尾端 switch-level break：改包 do{...}while(0)，break 目標
+      改為 do 區塊＝原 switch 出口；但與 outer continue 並存時拒絕
+      （continue 會被 do 攔截，語意改變）。
+    - 尾端空 case：無 default 時丟棄（no-op）；有 default 時留空分支。
+    仍拒絕：非空 fallthrough（body 不以 break/return/goto/continue
+    結尾且非最後 group）、case 空 fallthrough 進 default、pre-case
+    有實質程式碼、expr 有副作用（呼叫/++/賦值，重複求值改變語意）、
+    大括號不平衡、重複 case 標籤。
+    """
+    if not sw.get("balanced", True):
+        return None, "unbalanced_braces"
+    expr = sw["expr"]
+    if re.search(r"\(|\+\+|--|(?<![=!<>+\-*/%&|^])=(?!=)", expr):
+        return None, "expr_side_effect"
+    if len(sw["cases"]) != len(set(sw["cases"])):
+        return None, "dup_case_label"
+    pre, parts = case_parts(sw["body"])
+    if _strip_strings_comments(pre).strip():
+        # pre-case 宣告（如 flag 物化 int _r22_exit_.. = 0;）上提會改變
+        # 初始化執行時機（C switch 跳入 case 本就跳過 pre-case），
+        # 語意是否等價取決於 flag 重置意圖，文本層不可證 -> 保守拒絕，
+        # 整合輪確認意圖後可另開 predecl_hoist 層（候選數見 README）。
+        return None, "pre_case_code_or_decl"
+    pre_decls = []
+    if not parts:
+        return None, "no_parts"
+    # 分組：空 case 合併至下一 group；default 單獨
+    groups = []         # [(labels, text)] labels=['default'] 表預設
+    pending = []
+    for label, body in parts:
+        text = body.strip()
+        if label == "default":
+            if pending:
+                return None, "fallthrough_to_default"
+            groups.append((["default"], text))
+            continue
+        pending.append(label)
+        if text:
+            groups.append((pending, text))
+            pending = []
+    tail_empty = pending        # 尾端空 case 標籤
+    has_default = any(g[0] == ["default"] for g in groups)
+    if tail_empty and has_default:
+        groups.append((tail_empty, ""))
+    # fallthrough 檢查：非最後 group 必須 terminates；
+    # default 非最後且不 terminates 亦拒絕（會落入下一 case）
+    for idx, (labels, text) in enumerate(groups):
+        if idx < len(groups) - 1 and text and not _terminates(text):
+            return None, "nonempty_fallthrough"
+    # break/continue 分類（全 groups 合計；尾端 break 之後移除）
+    need_dowhile = False
+    for labels, text in groups:
+        cls = classify_break_continue(text)
+        # 尾端 switch break 會被移除，不算非尾端
+        tail_break = bool(re.search(r"\bbreak\s*;\s*$",
+                                    _strip_strings_comments(text)))
+        mid_breaks = cls["switch_breaks"] - (1 if tail_break else 0)
+        if mid_breaks > 0:
+            if cls["outer_continues"] > 0:
+                return None, "mid_break_plus_outer_continue"
+            need_dowhile = True
+        elif cls["outer_continues"] > 0 and need_dowhile:
+            return None, "mid_break_plus_outer_continue"
+    # 組裝
+    branches = []       # [(cond or None for else, text)]
+    default_text = None
+    for labels, text in groups:
+        text = re.sub(r"\bbreak\s*;\s*$", "", text).strip() \
+            if _strip_strings_comments(text).rstrip().endswith("break;") \
+            else text
+        if labels == ["default"]:
+            default_text = text
+        else:
+            cond = " || ".join(f"({expr} == {lab})" for lab in labels)
+            branches.append((cond, text))
+    lines = list(pre_decls)
+    if need_dowhile:
+        lines.append("do {")
+    pad = "    " if need_dowhile else ""
+    for idx, (cond, text) in enumerate(branches):
+        head = "if" if idx == 0 else "} else if"
+        lines.append(f"{pad}{head} ({cond}) {{")
+        if text:
+            lines.append(pad + "    " + text.replace("\n", "\n" + pad + "    "))
+    if default_text is not None:
+        if branches:
+            lines.append(f"{pad}}} else {{")
+        else:
+            lines.append(f"{pad}{{")
+        if default_text:
+            lines.append(pad + "    "
+                         + default_text.replace("\n", "\n" + pad + "    "))
+    if branches or default_text is not None:
+        lines.append(f"{pad}}}")
+    if need_dowhile:
+        lines.append("} while (0);")
+    return "\n".join(lines), ("dowhile" if need_dowhile else "plain")
+
+
+def switch_to_ifelse26(sw):
+    return switch_transform26(sw)[0]
+
+
+def has_wm_case(sw):
+    return any(c.startswith("WM_") for c in sw["cases"])
+
+
+def downgrade_eligible26(sw, max_cases=4, kinds=("cmp_chain", "sub_chain")):
+    """口徑對齊降級資格：推定鏈 switch、case<=max_cases、WM_ 保留、
+    transform 安全。jump_table/unannotated 永不降（證據強/未知）。"""
+    if sw["kind"] not in kinds or len(sw["cases"]) > max_cases:
+        return False
+    if has_wm_case(sw):
+        return False
+    return switch_to_ifelse26(sw) is not None
+
+
+def analyze_switches26(funcs):
+    allsw = []
+    for f in funcs:
+        for s in parse_switches(f["code"]):
+            allsw.append({**s, "file": f["file"], "func": f["name"]})
+    total = len(allsw)
+    by_kind = collections.Counter(s["kind"] for s in allsw)
+    tiers = {}
+    for max_cases in (3, 4, 5, 6):
+        for kinds_name, kinds in (("cmp", ("cmp_chain",)),
+                                  ("cmp+sub", ("cmp_chain", "sub_chain"))):
+            elig = [s for s in allsw
+                    if downgrade_eligible26(s, max_cases, kinds)]
+            tiers[f"{kinds_name}<={max_cases}"] = dict(
+                eligible=len(elig),
+                cases_preserved=sum(len(s["cases"]) for s in elig),
+                switch_after=total - len(elig),
+                dowhile=sum(1 for s in elig
+                            if switch_transform26(s)[1] == "dowhile"))
+    # 拒絕原因（cmp+sub、case<=6、非 WM 分母）
+    denom = [s for s in allsw if s["kind"] in ("cmp_chain", "sub_chain")
+             and len(s["cases"]) <= 6 and not has_wm_case(s)]
+    reasons = collections.Counter()
+    for s in denom:
+        out, why = switch_transform26(s)
+        reasons[why if out is not None else "REJECT:" + why] += 1
+    wm = [s for s in allsw if has_wm_case(s)]
+    # transform 稽核：case 值全保留於條件、goto 數不增
+    audit_fail = 0
+    for s in denom:
+        out = switch_to_ifelse26(s)
+        if out is None:
+            continue
+        if any(f"{s['expr']} == {c}" not in out for c in s["cases"]):
+            audit_fail += 1
+        if len(re.findall(r"\bgoto\b", out)) > \
+                len(re.findall(r"\bgoto\b", s["body"])):
+            audit_fail += 1
+    return dict(
+        total=total, by_kind=dict(by_kind),
+        ghidra_switch=162,
+        jump_table=by_kind.get("jump_table", 0),
+        wm_retained=len(wm),
+        wm_by_kind=dict(collections.Counter(s["kind"] for s in wm)),
+        tiers=tiers,
+        reject_denom_cmp_sub_le6_nonwm=len(denom),
+        transform_outcomes=dict(reasons.most_common()),
+        audit_fail=audit_fail,
+        note="降級為口徑對齊呈現降級（推定鏈改回 if-else），非正確性修正；"
+             "WM_ 分派一律保留 switch 可讀性",
+    )
+
+
+# ---------------------------------------------------------------- 函式邊界
+def _named(name):
+    return not re.fullmatch(r"sub_[0-9A-Fa-f]+|.*_\d+", name)
+
+
+def _add_callers(funcs):
+    byfile = collections.defaultdict(list)
+    for f in funcs:
+        byfile[f["file"]].append(f)
+    for fs in byfile.values():
+        namecnt = collections.Counter(f["name"] for f in fs)
+        callcnt = collections.Counter()
+        for f in fs:
+            for name in re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(",
+                                   f["code"]):
+                if name != f["name"]:
+                    callcnt[name] += 1
+        for f in fs:
+            f["callers"] = (callcnt.get(f["name"], 0)
+                            if namecnt[f["name"]] == 1 else None)
+            f["named"] = _named(f["name"])
+    return byfile
+
+
+def classify_boundaries(funcs):
+    """替代入口互斥分類（分母=全部函式）。文本證據、推定明標。
+
+    分類優先序：noncontained 主入口 > contained 有呼叫者（真替代入口，
+    再分 shared_tail 同 end / nested_region end 在容器內）>
+    contained 具名無呼叫（匯出/重名嫌疑）> contained 無名無呼叫
+    （容器範圍過估 vs 死替代入口，文本不可分，進審查佇列）。
+    """
+    byfile = _add_callers(funcs)
+    for fs in byfile.values():
+        for f in fs:
+            cs = [g for g in fs if g is not f and g["seg"] == f["seg"]
+                  and g["end"] is not None
+                  and g["start"] < f["start"] < g["end"]]
+            f["container"] = (min(cs, key=lambda x: x["end"] - x["start"])
+                              if cs else None)
+    cats = collections.Counter()
+    for f in funcs:
+        c = f["container"]
+        if c is None:
+            cats["primary_noncontained"] += 1
+        elif (f["callers"] or 0) > 0:
+            cats["alt_shared_tail_caller" if f["end"] == c["end"]
+                 else "alt_nested_caller"] += 1
+        elif f["named"]:
+            cats["contained_named_no_caller"] += 1
+        elif f["insns"] <= 5:
+            cats["contained_unnamed_no_caller_tiny"] += 1
+        else:
+            cats["contained_unnamed_no_caller_big"] += 1
+    contained = [f for f in funcs if f["container"] is not None]
+    total = len(funcs)
+    return dict(
+        total=total, ghidra_funcs=6020,
+        categories=dict(cats.most_common()),
+        categories_sum=sum(cats.values()),
+        contained=len(contained),
+        contained_same_end=sum(f["end"] == f["container"]["end"]
+                               for f in contained),
+        contained_delta_le8=sum(f["start"] - f["container"]["start"] <= 8
+                                for f in contained),
+        contained_frame_arg_same_as_container=sum(
+            f["frame"] == f["container"]["frame"]
+            and f["arg_bytes"] == f["container"]["arg_bytes"]
+            for f in contained),
+        contained_callers_gt0=sum((f["callers"] or 0) > 0
+                                  for f in contained),
+        review_queue=(cats["contained_named_no_caller"]
+                      + cats["contained_unnamed_no_caller_tiny"]
+                      + cats["contained_unnamed_no_caller_big"]),
+        safe_auto_downgrade=0,
+        delta_decomp=dict(
+            ours_minus_ghidra=total - 6020,
+            contained_alt_or_overreach=len(contained),
+            primary_minus_ghidra=cats["primary_noncontained"] - 6020,
+            note="推定：差額=替代入口/容器過估口徑（contained）＋覆蓋率"
+                 "差（95.34% vs 75.96%，primary 仍多 448）；文本證據下"
+                 "安全自動降級=0，需位元組級證據（入口指令/export/xref）"),
+    )
+
+
+# ---------------------------------------------------------------- 型別
+def parse_params(code):
+    head = code.split("\n{")[0]
+    m = re.search(r"\(([^()]*)\)\s*(?:/\*.*)?$", head.strip(), re.S)
+    out = []
+    if m and m.group(1).strip() not in ("void", ""):
+        for p in m.group(1).split(","):
+            p = re.sub(r"/\*.*?\*/", "", p).strip()
+            mm = re.match(r"(.+?)\s+([A-Za-z_]\w*)$", p)
+            if mm:
+                out.append((mm.group(1).strip(), mm.group(2)))
+    return out
+
+
+def vars_of(f):
+    if "_vars" not in f:
+        out = {}
+        for typ, var in parse_params(f["code"]):
+            out[var] = typ
+        for line in f["code"].split("\n"):
+            mm = re.match(r"\s+([A-Za-z_][\w *]*?)\s+"
+                          r"(var_[0-9A-Fa-f]+|local_[0-9A-Fa-f]+)\s*;", line)
+            if mm and mm.group(1).strip() != "return":
+                out[mm.group(2)] = mm.group(1).strip()
+        f["_vars"] = out
+    return f["_vars"]
+
+
+_VAR = r"(var_[0-9A-Fa-f]+|local_[0-9A-Fa-f]+|arg_\w+)"
+
+
+def split_args(s):
+    out, d, cur = [], 0, ""
+    for ch in s:
+        if ch in "([":
+            d += 1
+        elif ch in ")]":
+            d -= 1
+        if ch == "," and d == 0:
+            out.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+    if cur.strip():
+        out.append(cur.strip())
+    return out
+
+
+def calls(code):
+    for m in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", code):
+        i = m.end() - 1
+        d, j = 0, i
+        while j < len(code):
+            if code[j] == "(":
+                d += 1
+            elif code[j] == ")":
+                d -= 1
+                if d == 0:
+                    break
+            j += 1
+        yield m.group(1), split_args(code[i + 1:j])
+
+
+def type_new_evidence(funcs, ours):
+    """新證據來源（r25 T1-T4/API 位置之外）。強/弱分開、對照組驗證。
+
+    分母：五樣本 type_coverage（local 470/1986、arg 726/1969）。
+    候選以 (file,func,var) 去重；generic 型別不算證據（同主程式口徑）。
+    """
+    five = [o for o in ours if o.get("type_coverage")]
+    five_names = [o["file"] for o in five]
+    lt = sum(o["type_coverage"]["local_typed"] for o in five)
+    ltot = sum(o["type_coverage"]["local_total"] for o in five)
+    at = sum(o["type_coverage"]["arg_typed"] for o in five)
+    atot = sum(o["type_coverage"]["arg_total"] for o in five)
+    byfile = collections.defaultdict(list)
+    for f in funcs:
+        byfile[f["file"]].append(f)
+
+    def key(fname, func, var):
+        return (fname, func, var)
+
+    # --- N1 反向 T1：呼叫端傳入已型別變數 -> callee 未型別參數
+    n1 = {}             # key -> (type, support)
+    n1_ctrl = collections.Counter()
+    n1_ctrl_ge2 = collections.Counter()
+    for fname in five_names:
+        fs = byfile[fname]
+        sig = {f["name"]: parse_params(f["code"]) for f in fs}
+        namecnt = collections.Counter(f["name"] for f in fs)
+        ev = collections.defaultdict(collections.Counter)
+        for f in fs:
+            vs = vars_of(f)
+            for callee, args in calls(f["code"]):
+                if (callee not in sig or namecnt[callee] != 1
+                        or callee == f["name"]
+                        or len(args) != len(sig[callee])):
+                    continue
+                for (ptyp, pname), a in zip(sig[callee], args):
+                    a = a.strip()
+                    if a in vs and _typed(vs[a]):
+                        ev[(callee, pname, ptyp)][vs[a]] += 1
+        for (callee, pname, ptyp), c in ev.items():
+            agree = len(c) == 1
+            if ptyp == "int":
+                if agree:
+                    n1[key(fname, callee, pname)] = (next(iter(c)),
+                                                     sum(c.values()))
+            else:
+                bucket = "agree" if agree and next(iter(c)) == ptyp \
+                    else "disagree_or_multi"
+                n1_ctrl[bucket] += 1
+                if sum(c.values()) >= 2:
+                    n1_ctrl_ge2[bucket] += 1
+    n1_strong = {k: v for k, v in n1.items() if v[1] >= 2}
+    n1_weak = {k: v for k, v in n1.items() if v[1] < 2}
+
+    # --- N2 global 型別學習：typed = g_x / g_x = typed -> 未型別 = g_x
+    n2 = {}
+    for fname in five_names:
+        learn = collections.defaultdict(collections.Counter)
+        for f in byfile[fname]:
+            vs = vars_of(f)
+            for lhs, g in re.findall(_VAR + r"\s*=\s*(g_[0-9A-Fa-f]+)\s*;",
+                                     f["code"]):
+                if lhs in vs and _typed(vs[lhs]):
+                    learn[g][vs[lhs]] += 1
+            for g, rhs in re.findall(r"\b(g_[0-9A-Fa-f]+)\s*=\s*" + _VAR
+                                     + r"\s*;", f["code"]):
+                if rhs in vs and _typed(vs[rhs]):
+                    learn[g][vs[rhs]] += 1
+        strong_g = {g: (next(iter(c)), sum(c.values()))
+                    for g, c in learn.items() if len(c) == 1}
+        for f in byfile[fname]:
+            vs = vars_of(f)
+            for lhs, g in re.findall(_VAR + r"\s*=\s*(g_[0-9A-Fa-f]+)\s*;",
+                                     f["code"]):
+                if vs.get(lhs) == "int" and g in strong_g:
+                    n2[key(fname, f["name"], lhs)] = strong_g[g]
+
+    # --- N3 arg 槽距：arg_N 與下一 arg 距 4 -> 32-bit 弱標籤
+    n3 = {}
+    n3_ctrl = collections.Counter()
+    for fname in five_names:
+        for f in byfile[fname]:
+            vs = vars_of(f)
+            args = []
+            for _t, v in parse_params(f["code"]):
+                m = re.fullmatch(r"arg_([0-9A-Fa-f]+)", v)
+                if m:
+                    args.append((int(m.group(1), 16), v))
+            args.sort()
+            for (off, v), (off2, _v2) in zip(args, args[1:]):
+                if off2 - off == 4:
+                    t = vs.get(v, "int")
+                    if t == "int":
+                        n3[key(fname, f["name"], v)] = ("32-bit（推定）", 1)
+                    elif _typed(t):
+                        n3_ctrl[t] += 1
+
+    # --- N4 copy 殘餘：untyped = typed（正向）/ typed = untyped（反向）
+    n4_fwd, n4_rev = {}, {}
+    n4_ctrl = collections.Counter()
+    for fname in five_names:
+        for f in byfile[fname]:
+            vs = vars_of(f)
+            for lhs, rhs in re.findall(_VAR + r"\s*=\s*" + _VAR + r"\s*;",
+                                       f["code"]):
+                if lhs not in vs or rhs not in vs:
+                    continue
+                if vs[lhs] == "int" and _typed(vs[rhs]):
+                    n4_fwd.setdefault(key(fname, f["name"], lhs),
+                                      set()).add(vs[rhs])
+                elif vs[rhs] == "int" and _typed(vs[lhs]):
+                    n4_rev.setdefault(key(fname, f["name"], rhs),
+                                      set()).add(vs[lhs])
+                elif _typed(vs[lhs]) and _typed(vs[rhs]):
+                    n4_ctrl["same" if vs[lhs] == vs[rhs] else "diff"] += 1
+    n4_fwd = {k: (next(iter(v)), 1) for k, v in n4_fwd.items()
+              if len(v) == 1}
+    n4_rev = {k: (next(iter(v)), 1) for k, v in n4_rev.items()
+              if len(v) == 1}
+
+    # --- N5 printf 格式字串：%s/%p/%ld 位置 -> 弱標籤
+    n5 = {}
+    spec_re = re.compile(r"%[-+ #0]*\d*(?:\.\d+)?(l|h)?([diouxXeEfFgGcsp%])")
+    for fname in five_names:
+        for f in byfile[fname]:
+            if "printf" not in f["code"]:
+                continue
+            vs = vars_of(f)
+            for callee, args in calls(f["code"]):
+                if "printf" not in callee:
+                    continue
+                for i, a in enumerate(args):
+                    m = re.fullmatch(r'"([^"]*)"', a.strip())
+                    if not m:
+                        continue
+                    specs = [(l, c) for l, c in spec_re.findall(m.group(1))
+                             if c != "%"]
+                    for (length, conv), arg in zip(specs, args[i + 1:]):
+                        arg = arg.strip()
+                        lab = {"s": "LPSTR（推定）", "p": "void*（推定）",
+                               "ld": "LONG（推定）", "lu": "DWORD（推定）",
+                               "c": "char（推定）"}.get(length + conv)
+                        if lab and vs.get(arg) == "int":
+                            n5.setdefault(key(fname, f["name"], arg),
+                                          set()).add(lab)
+                    break
+    n5 = {k: (next(iter(v)), 1) for k, v in n5.items() if len(v) == 1}
+
+    # --- 飽和檢查（負結果）：既有推論已覆蓋，未型別殘餘 0 的模式
+    saturated = {}
+    sat_pats = {
+        "deref_*var": r"\*\s*\(?\s*(?:[A-Za-z_][\w ]*\*\s*\)\s*)?({v})\b",
+        "index_var[]": r"\b({v})\s*\[",
+        "assign_string": r'\b({v})\s*=\s*"',
+        "assign_seg_reg": r"\b({v})\s*=\s*(?:ds|es|ss|cs)\s*;",
+        "hiword_loword_var": r"\b(?:HIWORD|LOWORD)\s*\(\s*({v})\s*\)",
+    }
+    # 單趟掃描：以變數名集合過濾，避免逐變數 regex
+    sat_hits = {name: set() for name in sat_pats}
+    generic_pats = {
+        "deref_*var": re.compile(
+            r"\*\s*\(?\s*(?:[A-Za-z_][\w ]*\*\s*\)\s*)?"
+            r"(var_[0-9A-Fa-f]+|local_[0-9A-Fa-f]+|arg_\w+)\b"),
+        "index_var[]": re.compile(_VAR + r"\s*\["),
+        "assign_string": re.compile(_VAR + r'\s*=\s*"'),
+        "assign_seg_reg": re.compile(_VAR + r"\s*=\s*(?:ds|es|ss|cs)\s*;"),
+        "hiword_loword_var": re.compile(
+            r"\b(?:HIWORD|LOWORD)\s*\(\s*" + _VAR + r"\s*\)"),
+    }
+    for fname in five_names:
+        for f in byfile[fname]:
+            vs = vars_of(f)
+            for name, pat in generic_pats.items():
+                for v in pat.findall(f["code"]):
+                    if vs.get(v) == "int":
+                        sat_hits[name].add(key(fname, f["name"], v))
+    saturated = {name: len(s) for name, s in sat_hits.items()}
+
+    # --- r25 弱標籤集合（pair/bool/buffer）供增量去重（近似重建）
+    r25_weak = set()
+    for fname in five_names:
+        for f in byfile[fname]:
+            vs = vars_of(f)
+            code = f["code"]
+            dx_vars = set(re.findall(r"\b(var_[0-9A-Fa-f]+)\s*=\s*dx\s*;",
+                                     code))
+            ax_vars = set(re.findall(r"\b(var_[0-9A-Fa-f]+)\s*=\s*ax\s*;",
+                                     code))
+            for v in dx_vars:
+                lo = f"var_{int(v[4:], 16) + 2:X}"
+                if vs.get(v) == "int" and vs.get(lo) == "int" \
+                        and lo in ax_vars:
+                    r25_weak.add(key(fname, f["name"], v))
+                    r25_weak.add(key(fname, f["name"], lo))
+            for v in re.findall(r"&\s*" + _VAR + r"\s*,\s*ss\b", code):
+                if vs.get(v) == "int":
+                    r25_weak.add(key(fname, f["name"], v))
+            assigns = collections.defaultdict(list)
+            for v, val in re.findall(r"\b(var_[0-9A-Fa-f]+)\s*=\s*([^;]+);",
+                                     code):
+                assigns[v].append(val.strip())
+            for v, vals in assigns.items():
+                if vs.get(v) == "int" and vals \
+                        and all(x in ("0", "1") for x in vals) \
+                        and re.search(rf"\b{v}\s*(?:!=|==)\s*0", code):
+                    r25_weak.add(key(fname, f["name"], v))
+
+    strong_all = dict(n1_strong)
+    weak_all = {}
+    for src in (n1_weak, n2, n3, n4_fwd, n4_rev, n5):
+        for k, v in src.items():
+            weak_all.setdefault(k, v)
+    weak_new = {k: v for k, v in weak_all.items()
+                if k not in strong_all and k not in r25_weak}
+    strong_new = {k: v for k, v in strong_all.items()
+                  if k not in r25_weak}
+
+    def split_ka(d):
+        return dict(local=sum(1 for k in d if not k[2].startswith("arg_")),
+                    arg=sum(1 for k in d if k[2].startswith("arg_")))
+
+    s_ka, w_ka = split_ka(strong_new), split_ka(weak_new)
+    return dict(
+        five_samples=five_names,
+        local_typed=lt, local_total=ltot,
+        local_pct=round(100 * lt / ltot, 1),
+        arg_typed=at, arg_total=atot,
+        arg_pct=round(100 * at / atot, 1),
+        n1_reverse_t1=dict(
+            candidates=len(n1), strong_support_ge2=len(n1_strong),
+            weak_support_1=len(n1_weak),
+            types=dict(collections.Counter(v[0] for v in n1.values())),
+            control_param_typed=dict(n1_ctrl),
+            control_support_ge2=dict(n1_ctrl_ge2),
+            note="呼叫端已型別->callee 參數（r25 T1 反向）；對照組為"
+                 "參數已型別時呼叫端型別一致率"),
+        n2_global_learn=dict(
+            candidates=len(n2),
+            support_ge2=sum(1 for v in n2.values() if v[1] >= 2),
+            types=dict(collections.Counter(v[0] for v in n2.values()))),
+        n3_arg_slot4=dict(
+            candidates=len(n3),
+            control_typed_slot4=dict(n3_ctrl.most_common()),
+            note="arg 槽距 4=32-bit 弱標籤；local 槽距不可靠"
+                 "（LONG 高低半槽分離，對照組 slot2 佔多數，負結果）"),
+        n4_copy_residual=dict(
+            forward=len(n4_fwd), reverse=len(n4_rev),
+            control=dict(n4_ctrl)),
+        n5_printf_format=dict(candidates=len(n5),
+                              types=dict(collections.Counter(
+                                  v[0] for v in n5.values()))),
+        saturated_untyped_residual=saturated,
+        r25_weak_rebuilt=len(r25_weak),
+        strong_new=len(strong_new), strong_new_split=s_ka,
+        weak_new=len(weak_new), weak_new_split=w_ka,
+        projected=dict(
+            local_pct_strong_only=round(
+                100 * (lt + s_ka["local"]) / ltot, 2),
+            arg_pct_strong_only=round(
+                100 * (at + s_ka["arg"]) / atot, 2),
+            note="弱標籤不進 type_coverage 分子、另列（同 r25 口徑）"),
+    )
+
+
+# ---------------------------------------------------------------- CPU 原型
+_GUARD_FUNCS = ("_r18_unique_sets", "_r18_orphan_bc", "_r18_goto_count",
+                "_r18_missing_count", "_r18_call_lines")
+
+
+def install_cpu_opt(module, cache_limit=4000):
+    """輸出逐字不變的 CPU 優化原型（monkeypatch 形式供驗證）。
+
+    1. guard 指標（unique_sets/orphan/goto/missing/call_lines）皆為
+       lines 內容的純函式、管線中對同一內容反覆呼叫：以 tuple(lines)
+       為鍵快取（字串 hash 已快取，tuple hash 為 O(n) 指標運算，
+       遠廉於整段 regex 掃描）。回傳值與原函式逐值相同；呼叫端只做
+       集合差/比較、不修改回傳集合（整合時建議改回 frozenset 防呆）。
+    2. _b4_strip（逐行去註解/字串，純函式）lru_cache：同一行跨
+       pass 反覆 strip。
+    注意：主程式內嵌原型命名空間（r22/r24 等）有各自 strip/guard
+    副本，monkeypatch 只及主模組全域；整合時須對每份副本同法套用
+    或抽共用模組。deadline 機制（_r20_check_deadline）使超大函式
+    輸出本就與計時相關，優化只會減少 deadline 拒絕（品質上升、
+    與舊輸出可能不同）——逐字不變宣稱僅限非 deadline 觸發子集，
+    以 sha 驗證範圍明標。
+    """
+    stats = collections.Counter()
+    if hasattr(module, "_b4_strip"):
+        module._b4_strip = functools.lru_cache(maxsize=200000)(
+            module._b4_strip)
+    for name in _GUARD_FUNCS:
+        if not hasattr(module, name):
+            continue
+        orig = getattr(module, name)
+        cache = {}
+
+        def make(orig=orig, name=name, cache=cache):
+            def wrapped(lines):
+                key = tuple(lines)
+                try:
+                    r = cache[key]
+                    stats[name + "_hit"] += 1
+                    return r
+                except KeyError:
+                    if len(cache) >= cache_limit:
+                        cache.clear()
+                    r = orig(lines)
+                    cache[key] = r
+                    stats[name + "_miss"] += 1
+                    return r
+            return wrapped
+
+        setattr(module, name, make())
+    return stats
+
+
+def _cpu_worker(mode, rels):
+    """子程序 worker：載入主程式、（opt 時）裝快取、跑子集、印 JSON。"""
+    import importlib.util
+    import time
+    spec = importlib.util.spec_from_file_location(
+        "w26mod", os.path.join(BASE, "work", "win16_decompiler.py"))
+    m = importlib.util.module_from_spec(spec)
+    sys.modules["w26mod"] = m
+    spec.loader.exec_module(m)
+    stats = install_cpu_opt(m) if mode == "opt" else {}
+    out = []
+    for rel in rels:
+        t0 = time.process_time()
+        res = m.analyse(os.path.join(BASE, rel))
+        procs = [p for p in res.procedures if p.insns]
+        emitted = m.emit_file_pseudo_c(procs, res.name_of)
+        txt = "\n".join(t for _, t in emitted)
+        out.append(dict(
+            file=os.path.basename(rel), procs=len(procs),
+            sha256=hashlib.sha256(txt.encode()).hexdigest(),
+            cpu_secs=round(time.process_time() - t0, 3)))
+    print(json.dumps(dict(mode=mode, files=out,
+                          stats=dict(stats) if stats else {},
+                          strip_cache=(m._b4_strip.cache_info()._asdict()
+                                       if mode == "opt" else None))))
+
+
+def run_cpu_bench(rels=("samples/ne/FREECELL.EXE", "samples/ne/WINMINE.EXE",
+                        "samples/ne/KLOTSKI.EXE"), rounds=2):
+    """A/B 交替子程序 bench（process_time）＋ sha 逐字比對。"""
+    runs = []
+    for _ in range(rounds):
+        for mode in ("base", "opt"):
+            cp = subprocess.run(
+                [sys.executable, os.path.abspath(__file__),
+                 "--cpu-worker", mode, *rels],
+                capture_output=True, text=True, timeout=1800)
+            if cp.returncode != 0:
+                raise RuntimeError(cp.stderr[-2000:])
+            runs.append(json.loads(cp.stdout.strip().splitlines()[-1]))
+    def median_cpu(mode):
+        vals = sorted(sum(f["cpu_secs"] for f in r["files"])
+                      for r in runs if r["mode"] == mode)
+        n = len(vals)
+        return vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) / 2
+    sha_base = {f["file"]: f["sha256"] for r in runs if r["mode"] == "base"
+                for f in r["files"]}
+    sha_opt = {f["file"]: f["sha256"] for r in runs if r["mode"] == "opt"
+               for f in r["files"]}
+    base_med, opt_med = median_cpu("base"), median_cpu("opt")
+    return dict(
+        subset=list(rels), rounds=rounds, runs=runs,
+        base_median_cpu=round(base_med, 2),
+        opt_median_cpu=round(opt_med, 2),
+        speedup_pct=round(100 * (base_med - opt_med) / base_med, 1)
+        if base_med else None,
+        sha_identical=(sha_base == sha_opt),
+        sha256=sha_base,
+        note="process_time 合計中位數；sha 為 emit_file_pseudo_c 全文"
+             "逐字比對；子集外（尤其 deadline 觸發大函式）未驗證",
+    )
+
+
+def run_profile(rels=("samples/ne/FREECELL.EXE", "samples/ne/WINMINE.EXE")):
+    """cProfile 熱點（子程序，避免污染 bench）。"""
+    cp = subprocess.run(
+        [sys.executable, os.path.abspath(__file__),
+         "--profile-worker", *rels],
+        capture_output=True, text=True, timeout=1800)
+    if cp.returncode != 0:
+        raise RuntimeError(cp.stderr[-2000:])
+    return json.loads(cp.stdout.strip().splitlines()[-1])
+
+
+def _profile_worker(rels):
+    import cProfile
+    import importlib.util
+    import io
+    import pstats
+    import time
+    spec = importlib.util.spec_from_file_location(
+        "w26mod", os.path.join(BASE, "work", "win16_decompiler.py"))
+    m = importlib.util.module_from_spec(spec)
+    sys.modules["w26mod"] = m
+    spec.loader.exec_module(m)
+
+    def run(rel):
+        res = m.analyse(os.path.join(BASE, rel))
+        procs = [p for p in res.procedures if p.insns]
+        return m.emit_file_pseudo_c(procs, res.name_of)
+
+    t0 = time.process_time()
+    for rel in rels:
+        run(rel)
+    plain = time.process_time() - t0
+    pr = cProfile.Profile()
+    pr.enable()
+    for rel in rels:
+        run(rel)
+    pr.disable()
+    st = pstats.Stats(pr, stream=io.StringIO())
+    total = st.total_tt
+    rows = []
+    for (fn, line, name), (_cc, nc, tt, ct, _cl) in st.stats.items():
+        rows.append(dict(func=name, file=os.path.basename(fn), line=line,
+                         ncalls=nc, tottime=round(tt, 3),
+                         cumtime=round(ct, 3),
+                         cum_pct=round(100 * ct / total, 1) if total else 0))
+    rows.sort(key=lambda r: -r["cumtime"])
+    # 只留主程式/內嵌原型熱點，排除 worker 本身與標準庫雜訊前列
+    top = [r for r in rows if r["func"] not in ("run", "<module>")][:20]
+    print(json.dumps(dict(
+        subset=list(rels), plain_cpu_secs=round(plain, 2),
+        profile_total_secs=round(total, 2),
+        profile_overhead_x=round(total / plain, 1) if plain else None,
+        top_cumulative=top)))
+
+
+# ---------------------------------------------------------------- main
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["--cpu-worker"]:
+        _cpu_worker(argv[1], argv[2:])
+        return None
+    if argv[:1] == ["--profile-worker"]:
+        _profile_worker(argv[1:])
+        return None
+    funcs = load_funcs()
+    ours = load_ours()
+    result = dict(
+        switch=analyze_switches26(funcs),
+        boundary=classify_boundaries(funcs),
+        types=type_new_evidence(funcs, ours),
+        cpu=dict(status="not_run",
+                 hint="python3 analyze26.py --cpu 跑 profile＋A/B bench"),
+    )
+    if "--cpu" in argv:
+        result["cpu"] = dict(profile=run_profile(), bench=run_cpu_bench())
+    out_path = os.path.join(HERE, "results.json")
+    with open(out_path, "w", encoding="utf-8") as fh:
+        json.dump(result, fh, ensure_ascii=False, indent=2)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return result
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+_R26_SRC_QUEUE = r'''#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Win16 反編譯器第二十六輪原型 C：未解佇列。
+
+只做原型/查證，未改主程式 work/win16_decompiler.py。
+樣本只靜態分析、絕不執行；抽出樣本只放 /tmp、不打包。
+原則：不猜名（推定一律明標 B 級/推定）、真樣本分母明示、
+負對照同口徑。
+
+五項：
+1. missing switch 目標歸屬深化（表連續段 run + 最小 owner +
+   run 項歸屬，r25 ours_out 口徑，kept 307 文字 / 降級 601）。
+2. Clipper：殘餘 underflow 分類（codeblock 前綴）、
+   op_08/09/0e 欄位存取型態、op_cf 堆疊效果推定。
+3. FoxPro：未命名 token 分級（結構標記/SET 子碼類別/@ 子句）、
+   SET 值位置 OFF/ON 證實。
+4. TP 偽 Pascal：MAXWELL/KLOTSKI/CHIPS 同口徑量化 +
+   殘留後處理轉譯（型別宣告/三元/xchg/間接呼叫，推定明標）。
+5. Borland near：擴大編碼型態掃描 203 檔 + 合成正對照，維持不簽。
+
+執行：python3 queue26.py  -> 同目錄 量化.json
+"""
+import collections
+import glob
+import json
+import os
+import re
+import struct
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.expanduser("~/workspace/win16_decompiler")
+
+
+def _add_paths(*rel):
+    for r in rel:
+        p = os.path.join(ROOT, r)
+        if p not in sys.path:
+            sys.path.insert(0, p)
+
+
+# ---------------------------------------------------------------- missing
+def word_index(seg_bytes):
+    """段內 little-endian word 值 -> 出現偏移清單（未對齊亦計）。"""
+    idx = collections.defaultdict(list)
+    for off in range(len(seg_bytes) - 1):
+        idx[struct.unpack_from("<H", seg_bytes, off)[0]].append(off)
+    return idx
+
+
+def table_run(seg_bytes, widx, value, plausible):
+    """目標 word 出現處向左右擴展的連續表段長度（項數）。
+
+    真 jump 表相鄰項多為其他 case 目標（plausible 集合）。
+    回 (最佳 run 長度, (run 起偏移, 目標偏移, run 迄偏移) 或 None)。
+    run=0 表示目標未以 word 形式出現在段內；run=1 為孤立出現。
+    """
+    best, bestpos = 0, None
+    for occ in widx.get(value, ()):
+        l = occ
+        while l - 2 >= 0 and \
+                struct.unpack_from("<H", seg_bytes, l - 2)[0] in plausible:
+            l -= 2
+        r = occ
+        while r + 4 <= len(seg_bytes) and \
+                struct.unpack_from("<H", seg_bytes, r + 2)[0] in plausible:
+            r += 2
+        n = (r - l) // 2 + 1
+        if n > best:
+            best, bestpos = n, (l, occ, r)
+    return best, bestpos
+
+
+def missing_tier(run, cluster, occ):
+    """歸屬證據分級（不 force-emit；僅供標註/優先序）。"""
+    if run >= 5:
+        return "run>=5_strong"
+    if run >= 3:
+        return "run>=3"
+    if run >= 2:
+        return "run>=2"
+    if cluster >= 1:
+        return "cluster_only"
+    if occ:
+        return "occ_only"
+    return "none"
+
+
+KEPT_CATS = {"inown_only", "inown_and_other_range", "label_other_inown"}
+
+
+def measure_missing():
+    _add_paths("reports/round24_queue", "reports/round22_vb4")
+    import queue24 as Q24
+    import vb4_r22 as V
+
+    def seg_bytes_of(data, segidx):
+        segs = V.parse_ne_segments(data)
+        if segs:
+            for s in segs:
+                if s["index"] == segidx:
+                    return data[s["file_off"]:s["file_off"] + s["length"]]
+            return None
+        hdr = struct.unpack_from("<H", data, 8)[0] * 16
+        return data[hdr:hdr + 65536] if segidx == 1 else None
+
+    groups = collections.defaultdict(collections.Counter)
+    run_entry_owner = collections.Counter()
+    examples = []
+    files = 0
+    for f in sorted(glob.glob(os.path.join(
+            ROOT, "reports/round25/ours_out/*.funcs.json"))):
+        rec = json.load(open(f.replace(".funcs.json", ".rec.json")))["rec"]
+        if not rec.get("rel"):
+            continue
+        files += 1
+        data = open(os.path.join(ROOT, rec["rel"]), "rb").read()
+        funcs = json.load(open(f))
+        for fn in funcs:
+            m = re.match(r"/\* seg(\d+):([0-9A-Fa-f]+)\.\.([0-9A-Fa-f]+)",
+                         fn["code"])
+            fn["_seg"] = int(m.group(1)) if m else fn.get("seg")
+            fn["_end"] = int(m.group(3), 16) if m else fn["start"]
+            fn["_labels"] = {int(x[2:], 16) for x in re.findall(
+                r"(?m)^\s*(L_[0-9A-Fa-f]+):", fn["code"])}
+        plaus = collections.defaultdict(set)
+        label_owners = collections.defaultdict(set)
+        proc_starts = collections.defaultdict(set)
+        for fn in funcs:
+            plaus[fn["_seg"]].add(fn["start"])
+            plaus[fn["_seg"]].update(fn["_labels"])
+            proc_starts[fn["_seg"]].add(fn["start"])
+            for lb in fn["_labels"]:
+                label_owners[(fn["_seg"], lb)].add(fn["name"])
+        rows = []
+        for fn in funcs:
+            lines = fn["code"].splitlines()
+            for i, line in enumerate(lines):
+                m = re.search(r"未解跳躍 L_([0-9A-Fa-f]+)"
+                              r"(?: -> sub_\w+)?（([^，）]+)", line)
+                if not m:
+                    continue
+                ea, cat = int(m.group(1), 16), m.group(2)
+                prev = " | ".join(x.strip()
+                                  for x in lines[max(0, i - 3):i])
+                ctx = "case" if ("case " in line or "case " in prev) \
+                    else "plain"
+                rows.append((fn, ea, cat, ctx))
+                plaus[fn["_seg"]].add(ea)
+        segmap, widxmap = {}, {}
+        for fn, ea, cat, ctx in rows:
+            grp = ("kept" if cat in KEPT_CATS else "downgraded") + "_" + ctx
+            g = groups[grp]
+            g["n"] += 1
+            g["cat_" + cat] += 1
+            owners = [q for q in funcs if q["_seg"] == fn["_seg"]
+                      and q["start"] <= ea < q["_end"]]
+            if owners:
+                minown = min(owners, key=lambda q: q["_end"] - q["start"])
+                g["minowner_is_own" if minown is fn
+                  else "minowner_other"] += 1
+            else:
+                g["minowner_none"] += 1
+            if fn["_seg"] not in segmap:
+                segmap[fn["_seg"]] = seg_bytes_of(data, fn["_seg"])
+                sb0 = segmap[fn["_seg"]]
+                widxmap[fn["_seg"]] = word_index(sb0) if sb0 else None
+            sb, widx = segmap[fn["_seg"]], widxmap[fn["_seg"]]
+            if sb is None or ea > 0xFFFF:
+                g["no_evidence_possible"] += 1
+                continue
+            g["eligible"] += 1
+            run, pos = table_run(sb, widx, ea, plaus[fn["_seg"]])
+            ctrl, _ = table_run(sb, widx, ea + 2, plaus[fn["_seg"]]) \
+                if ea + 2 <= 0xFFFF else (0, None)
+            cluster = Q24.table_cluster_score(sb, ea, plaus[fn["_seg"]])
+            g["tier_" + missing_tier(run, cluster, run > 0)] += 1
+            g["ctrl_run>=2"] += ctrl >= 2
+            g["ctrl_run>=3"] += ctrl >= 3
+            if run >= 3 and pos:
+                # 表本身位置歸屬：表起偏移落在 own/他 proc/無 proc 範圍
+                if fn["start"] <= pos[0] < fn["_end"]:
+                    g["table_in_own_range"] += 1
+                elif any(q["_seg"] == fn["_seg"]
+                         and q["start"] <= pos[0] < q["_end"]
+                         for q in funcs):
+                    g["table_in_other_range"] += 1
+                else:
+                    g["table_in_no_range"] += 1
+                l, _occ, r = pos
+                for off in range(l, r + 1, 2):
+                    val = struct.unpack_from("<H", sb, off)[0]
+                    lo = label_owners.get((fn["_seg"], val), set())
+                    if fn["name"] in lo:
+                        run_entry_owner[(grp, "label_in_own")] += 1
+                    elif lo:
+                        run_entry_owner[(grp, "label_in_other")] += 1
+                    elif val in proc_starts[fn["_seg"]]:
+                        run_entry_owner[(grp, "proc_start")] += 1
+                    else:
+                        run_entry_owner[(grp, "missing_or_other")] += 1
+                if grp == "kept_case" and run >= 5 and len(examples) < 5:
+                    examples.append({
+                        "file": os.path.basename(f), "func": fn["name"],
+                        "target": hex(ea), "run": run,
+                        "table_off": pos[0]})
+    return {
+        "denominator": "r25 ours_out 未解跳躍文字口徑：kept 307"
+                       "（量測 kept 309 差 2 明標）＋降級 601",
+        "files": files,
+        "groups": {k: dict(sorted(v.items()))
+                   for k, v in sorted(groups.items())},
+        "run_entry_ownership_run>=3": {
+            str(k): v for k, v in sorted(run_entry_owner.items())},
+        "examples_kept_case_run>=5": examples,
+        "note": "run 為連續 word 表段長度；負對照 target+2 同口徑；"
+                "不 force-emit 無證據區塊（r23/r24 結論維持）",
+    }
+
+
+# ---------------------------------------------------------------- Clipper
+# B 級推定（名稱帶 ?，不宣稱證實）：型態證據見報告。
+CLIP_NEW26 = {
+    0x09: ("push_alias_symbol?", "B", 0, 1),
+    0x08: ("field_get?", "B", 1, 1),
+    0x0E: ("field_get_alt?", "B", 1, 1),
+    0xCF: ("op_cf_push1?", "B", 0, 1),
+}
+
+
+def clipper_codeblock_prefix(seg_ins, window=14):
+    """段首 window 指令內是否有 codeblock_return/exit（0x5f/0x7d）。"""
+    return any(x["op"] in (0x5F, 0x7D) for x in seg_ins[:window])
+
+
+def measure_clipper():
+    _add_paths("reports/round24_queue", "reports/round23_queue",
+               "reports/round22_pcode", "reports/round21_clipperfox",
+               "reports/round20_clipperfox")
+    import queue24 as Q
+    import queue23 as Q23
+    import pcode22 as P
+    from clipper_foxpro20 import clip_symbol_array, clip_thunks
+
+    samples = {}
+    for lif, want in (("C52_DBU.LIF", "DBU.EXE"),
+                      ("C52_PE.LIF", "PE.EXE"),
+                      ("C52_RL.LIF", "RL.EXE")):
+        data = open(os.path.join(ROOT, "samples/basic/clipper", lif),
+                    "rb").read()
+        for e in Q23.lif_entries(data):
+            if e["name"].upper() == want:
+                raw, _ver = Q.lif_extract_fast(e)
+                samples[want] = raw
+    samples["BF94"] = open(os.path.join(
+        ROOT, "samples/basic/clipper/BF94_BF94.EXE"), "rb").read()
+
+    out = {}
+    for name, d in samples.items():
+        hdr = struct.unpack_from("<H", d, 8)[0] * 16
+        cblp, cp = struct.unpack_from("<HH", d, 2)
+        image = (cp - 1) * 512 + cblp if cblp else cp * 512
+        stream = d[image + 448:]
+        ins = P.clip_decode(stream)
+        loc = Q23.clipper_locate(d)
+        arr = clip_symbol_array(
+            d, loc["symbol_base"],
+            loc["symbol_base"] + loc["symbol_count"] * 16)
+        funcs = clip_thunks(d, arr, hdr, thunk_seg=loc["thunk_seg"])
+        segs = Q.clipper_frame_segments(ins, funcs, len(stream))
+        tot, rows, fully = Q.clipper_render_stats(
+            stream, arr, segs, P.clip_render22)
+        # 殘餘 underflow 分類
+        cls = collections.Counter()
+        for s, r in zip(segs, rows):
+            seg_ins = [x for x in ins if s["start"] <= x["pos"] < s["end"]]
+            cls[(bool(r["underflow"]),
+                 clipper_codeblock_prefix(seg_ins))] += 1
+        # 未命名 opcode 型態（全串流）
+        hist = collections.Counter(x["op"] for x in ins)
+        unnamed = {}
+        for op in sorted(hist):
+            if op in P.CLIP_SEMANTICS22:
+                continue
+            idx = [i for i, x in enumerate(ins) if x["op"] == op]
+            prev = collections.Counter(ins[i - 1]["op"] for i in idx if i > 0)
+            nxt = collections.Counter(
+                ins[i + 1]["op"] for i in idx if i + 1 < len(ins))
+            operands = collections.Counter(
+                ins[i].get("operand") for i in idx)
+            unnamed[hex(op)] = {
+                "n": len(idx),
+                "prev_top": [[hex(k), v] for k, v in prev.most_common(3)],
+                "next_top": [[hex(k), v] for k, v in nxt.most_common(3)],
+                "operand_top": [[str(k), v]
+                                for k, v in operands.most_common(5)],
+                "operand_symbol_names": [
+                    arr[k]["name"] for k, _v in operands.most_common(5)
+                    if isinstance(k, int) and 0 <= k < len(arr)],
+                "proposed_b_tier": CLIP_NEW26.get(op, (None,))[0],
+            }
+        # frame 段內指令的 B 級推定覆蓋重算
+        in_seg_ops = collections.Counter()
+        for s in segs:
+            for x in ins:
+                if s["start"] <= x["pos"] < s["end"]:
+                    in_seg_ops[x["op"]] += 1
+        gain = sum(in_seg_ops[op] for op in CLIP_NEW26)
+        out[name] = {
+            "stream_instructions": len(ins),
+            "frame_segments": len(segs),
+            "render_r24": {**dict(tot), "fully": fully},
+            "residual_classification": {
+                "(underflow,codeblock_prefix14)": {
+                    str(k): v for k, v in sorted(cls.items())}},
+            "unnamed": unnamed,
+            "covered_if_b_tier26": tot["covered"] + gain,
+            "b_tier_gain_in_segments": gain,
+        }
+    return out
+
+
+# ---------------------------------------------------------------- FoxPro
+def fox_unnamed_class(cmd, tok, in_expr, idx, second_tok):
+    """未命名 token 分級（型態分類，不猜名）。"""
+    if tok in (0x0B, 0x09) and in_expr:
+        return "structural_expr_marker推定"
+    if cmd == 0x47 and idx == 0:
+        if second_tok in (0x1F, 0x20):
+            return "set_subcode_onoff_type"
+        if second_tok == 0xD0:
+            return "set_subcode_of_type"
+        if second_tok == 0x28:
+            return "set_subcode_to_type"
+        return "set_subcode_other"
+    if cmd == 0x04 and tok == 0xCC:
+        return "at_clause_no_operand_flag"
+    if cmd == 0x04 and tok == 0xD9:
+        return "at_clause_scheme_candidate推定"
+    if in_expr:
+        return "expr_unknown"
+    return "clause_unknown"
+
+
+def measure_foxpro():
+    _add_paths("reports/round22_pcode", "reports/round21_clipperfox",
+               "reports/round20_clipperfox")
+    import pcode22 as P
+    from clipper_foxpro20 import parse_pak
+
+    apps = {}
+    for path in sorted(glob.glob(os.path.join(
+            ROOT, "samples/basic/foxpro/*.PAK"))):
+        info = parse_pak(path)
+        raw = open(path, "rb").read()
+        for rec in info["records"]:
+            if not rec["truncated"] and \
+                    rec["name"].upper().endswith(".APP"):
+                apps[rec["name"]] = P.extract_pak_record_fast(
+                    path, rec, raw)
+    tiers = collections.Counter()
+    kinds = collections.Counter()
+    set_value = collections.Counter()
+    lines = 0
+    for _app, _ci, line, names in P.fox_all_app_lines(apps):
+        lines += 1
+        b = line["bytes"]
+        toks, err = P.fox_parse_line(b, names)
+        if err or not b or b[0] == 0x01:
+            continue
+        if b[0] == 0x47 and len(toks) >= 2:
+            # SET 值位置：第二 token 為 1f/20 者，依第一 token 是否
+            # 已命名子碼分開計（HELP/TALK/ESCAPE 等配對證據）
+            first_named = P.fox_token_named22(0x47, toks[0][0], False)
+            set_value[(bool(first_named), hex(toks[1][0]))] += 1
+        in_expr = 0
+        for idx, (t, _v) in enumerate(toks):
+            if P.fox_token_named22(b[0], t, in_expr > 0) is None:
+                second = toks[1][0] if len(toks) > 1 else None
+                tiers[fox_unnamed_class(
+                    b[0], t, in_expr > 0, idx, second)] += 1
+                kinds[(hex(b[0]), hex(t), in_expr > 0)] += 1
+            if t == 0xFC:
+                in_expr += 1
+            elif t == 0xFD:
+                in_expr = max(0, in_expr - 1)
+    return {
+        "denominator": "9 APP、16,849 行、123,599 token（r22 同分母）；"
+                       "未命名 2,418（1.96%）",
+        "apps": sorted(apps),
+        "lines_seen": lines,
+        "unnamed_total": sum(tiers.values()),
+        "tiers": dict(tiers.most_common()),
+        "kinds": len(kinds),
+        "top_kinds": [[str(k), v] for k, v in kinds.most_common(15)],
+        "set_value_position": {str(k): v
+                               for k, v in sorted(set_value.items())},
+        "note": "分級為型態分類不猜名；structural/SCHEME 為推定明標；"
+                "SET 值位置 1f=OFF/20=ON 由已命名子碼配對證實",
+    }
+
+
+# ---------------------------------------------------------------- TP
+TP_TYPE_MAP = {
+    "void FAR*": "Pointer", "void*": "Pointer", "FARPROC": "Pointer",
+    "char": "Char", "int": "Integer", "UINT": "Word", "BOOL": "WordBool",
+    "long": "Longint", "unsigned char": "Byte",
+    "unsigned int": "Word", "unsigned short": "Word",
+    "short": "SmallInt", "BYTE": "Byte", "WORD": "Word",
+    "DWORD": "Longint", "HANDLE": "Word", "HWND": "Word",
+    "HDC": "Word", "HMENU": "Word",
+}
+
+
+def tp_reduce_line(line):
+    """r22 偽 Pascal 殘留行後處理。回 (新行清單, 類別或 None)。
+
+    全為語法轉譯推定明標，不宣稱原始碼還原。
+    """
+    s = line.rstrip("\n")
+    indent = re.match(r"\s*", s).group(0)
+    body = s.strip()
+    if "未轉譯" not in body:
+        return [line], None
+    # 型別宣告：C 型別 name; /* [bp-N] */ {未轉譯} ...
+    m = re.match(r"^([A-Za-z_][\w ]*?\*?)\s+(\w+)(\[\d+\])?;\s*"
+                 r"(/\*.*?\*/)?\s*\{未轉譯\}", body)
+    if m:
+        ctype, name = m.group(1).strip(), m.group(2)
+        ptype = TP_TYPE_MAP.get(ctype)
+        if ptype is None:
+            ptype = "Pointer" if ctype.endswith("*") else ctype
+        bp = (" " + m.group(4)) if m.group(4) else ""
+        return [f"{indent}{name}: {ptype};{bp} {{推定型別}}"], "var_decl"
+    # 三元指派（cwd 符號擴展型態為主）
+    m = re.match(r"^(\w+) := \(?(.+?)\)? \? (.+?) : (.+?);"
+                 r"\s*\{未轉譯殘留\}", body)
+    if m:
+        lhs, cond, a, b = m.groups()
+        return [f"{indent}if ({cond}) <> 0 then {lhs} := {a} "
+                f"else {lhs} := {b}; {{推定}}"], "ternary_assign"
+    # 指標解參考 ++/--
+    m = re.match(r"^\(\*\(unsigned char\*\)&(\w+)\)(\+\+|--);", body)
+    if m:
+        fn = "Inc" if m.group(2) == "++" else "Dec"
+        return [f"{indent}{fn}(Byte({m.group(1)})); {{推定}}"], \
+            "pointer_deref"
+    # xchg 區塊
+    m = re.match(r"^\{ int _t = (\w+); (\w+) = (\w+); (\w+) = _t; \}",
+                 body)
+    if m:
+        _t, a, b, _t2 = m.groups()
+        return [f"{indent}begin _t := {a}; {a} := {b}; {b} := _t; end;"
+                f" {{推定 xchg}}"], "xchg"
+    # far 間接呼叫
+    m = re.match(r"^far \[(.+)\]\((.*)\);\s*\{未轉譯\}", body)
+    if m:
+        return [f"{indent}TProc(Pointer({m.group(1)}))({m.group(2)});"
+                f" {{推定間接呼叫}}"], "far_indirect_call"
+    return [line], None
+
+
+def measure_tp():
+    _add_paths("reports/round22_tp")
+    import tp_dfm_le_borland22 as TP
+    out = {}
+    for name in ("JEZZBALL.EXE", "MAXWELL.EXE",
+                 "KLOTSKI.EXE", "CHIPS.EXE"):
+        funcs = json.load(open(os.path.join(
+            ROOT, "reports/round25/ours_out", name + ".funcs.json")))
+        tot = collections.Counter()
+        reduced = collections.Counter()
+        unconverted_before = unconverted_after = 0
+        for fn in funcs:
+            lines, st = TP.pseudo_pascal_proc(fn["code"].splitlines())
+            tot["converted"] += st["converted"]
+            tot["residual"] += st["residual"]
+            for l in lines:
+                if "未轉譯" in l:
+                    unconverted_before += 1
+                new, kind = tp_reduce_line(l)
+                if kind:
+                    reduced[kind] += 1
+                if any("未轉譯" in x for x in new):
+                    unconverted_after += 1
+        total_lines = tot["converted"] + tot["residual"]
+        out[name] = {
+            "procs": len(funcs),
+            "lines": total_lines,
+            "converted_r22": tot["converted"],
+            "residual_r22": tot["residual"],
+            "converted_pct_r22": round(
+                100.0 * tot["converted"] / total_lines, 2)
+            if total_lines else None,
+            "unconverted_marked_before": unconverted_before,
+            "reduced_by_kind": dict(reduced),
+            "reduced_total": sum(reduced.values()),
+            "unconverted_marked_after": unconverted_after,
+        }
+    return {
+        "denominator": "r25 ours_out funcs.json（主程式 emit 口徑）；"
+                       "JEZZBALL r22 為 421 程序/10,259 行（舊 analyse"
+                       " 快取），本輪 324 程序口徑不同明標不直接比",
+        "files": out,
+        "note": "後處理為語法轉譯推定；rep 字串指令/flag 佔位保留"
+                "未轉譯明標；goto/label 為 Pascal 原生構式"
+                "（需 label 宣告，未計入 reduced）",
+    }
+
+
+# ---------------------------------------------------------------- Borland
+BORLAND_PATTERNS26 = {
+    "near_r22_add_ax12_and_imm16":
+        re.compile(rb"\x83\xc0\x0c.{0,10}?\x25\xf8\xff", re.S),
+    "near_add_ax_imm16":
+        re.compile(rb"\x05\x0c\x00.{0,10}?\x25\xf8\xff", re.S),
+    "near_and_imm8":
+        re.compile(rb"(?:\x83\xc0\x0c|\x05\x0c\x00).{0,10}?\x83\xe0\xf8",
+                   re.S),
+    "near_anyreg_add12_and_m8":
+        re.compile(rb"\x83[\xc0-\xc7]\x0c.{0,10}?\x83[\xe0-\xe7]\xf8",
+                   re.S),
+    "near_lea_disp12_and":
+        re.compile(rb"\x8d[\x40-\x47\x78-\x7f]\x0c.{0,10}?"
+                   rb"(?:\x25\xf8\xff|\x83[\xe0-\xe7]\xf8)", re.S),
+    "far_r22":
+        re.compile(rb"(?:\x83\xc0\x17|\x05\x17\x00).{0,6}?\x25\xf0\xff",
+                   re.S),
+    "borland_string":
+        re.compile(rb"Borland C\+\+|Turbo-C|Turbo C"),
+    "scanf_float_string":
+        re.compile(rb"print scanf : floating point formats not linked"),
+}
+
+
+def borland_scan(data):
+    return {k: len(p.findall(data))
+            for k, p in BORLAND_PATTERNS26.items()}
+
+
+def measure_borland():
+    files = [p for p in glob.glob(os.path.join(ROOT, "samples/**/*"),
+                                  recursive=True)
+             if os.path.isfile(p)
+             and re.search(r"\.(exe|dll|com)$", p, re.I)]
+    tot = collections.Counter()
+    hit_files = collections.defaultdict(list)
+    borland_subset = collections.Counter()
+    for p in sorted(files):
+        hits = borland_scan(open(p, "rb").read())
+        for k, n in hits.items():
+            tot[k] += n
+            if n:
+                hit_files[k].append(os.path.relpath(
+                    p, os.path.join(ROOT, "samples")))
+        if hits["borland_string"]:
+            borland_subset["files"] += 1
+            for k, n in hits.items():
+                if k.startswith("near_"):
+                    borland_subset["near_hits"] += n
+    # 合成正對照：型態本身可命中（證明 0 不是型態寫錯）
+    synthetic = {
+        "near_r22_add_ax12_and_imm16":
+            bytes.fromhex("83c00c25f8ff"),
+        "near_add_ax_imm16": bytes.fromhex("050c0025f8ff"),
+        "near_and_imm8": bytes.fromhex("83c00c83e0f8"),
+        "near_anyreg_add12_and_m8": bytes.fromhex("83c30c83e3f8"),
+        "near_lea_disp12_and": bytes.fromhex("8d400c25f8ff"),
+    }
+    controls = {k: len(BORLAND_PATTERNS26[k].findall(v))
+                for k, v in synthetic.items()}
+    return {
+        "denominator_files": len(files),
+        "hits_total": dict(tot),
+        "hit_files": {k: v for k, v in hit_files.items()
+                      if not k.startswith("near_")},
+        "borland_string_subset": dict(borland_subset),
+        "synthetic_positive_controls": controls,
+        "verdict": "near 擴大編碼型態仍 0 命中，維持不簽；"
+                   "需 near-model（small/medium）Borland 真樣本",
+    }
+
+
+def main():
+    result = {}
+    for key, fn in (("missing", measure_missing),
+                    ("clipper", measure_clipper),
+                    ("foxpro", measure_foxpro),
+                    ("tp", measure_tp),
+                    ("borland", measure_borland)):
+        try:
+            result[key] = fn()
+            print(key, "ok")
+        except Exception as e:  # 缺樣本明標，不灌數
+            result[key] = {"missing": f"{type(e).__name__}: {e}"}
+            print(key, "missing", e)
+    with open(os.path.join(HERE, "量化.json"), "w",
+              encoding="utf-8") as fh:
+        json.dump(result, fh, ensure_ascii=False, indent=1, default=str)
+    print("wrote 量化.json")
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+_R26_SRC_UNSOLVABLE = r'''#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Win16 反編譯器第二十六輪原型 B：完全不能解項繼續加強。
+
+只寫 reports/round26_unsolvable/，不改主程式 work/win16_decompiler.py、
+不改 original/。樣本只靜態分析、絕不執行原版 exe/dll/BC.EXE；
+不下載商業軟體本體；不猜名、推定明標、真樣本分母明示。
+程度分級：完整/可用/實驗/僅偵測/未支援。
+
+本輪新證據（逐項）：
+1. VB4-16 descriptor 表 v2 文法：type>=0x100 的表項帶 4-byte extension，
+   表 valid 1448/1498 -> 1498/1498（16 支真樣本）；c=10 僅出現在 SETUP1 五支變體
+   （58x5=290，其餘檔案全 c=8）；字串錨點邊界 token 表（opcode 統計建表
+   嘗試，不命名語意）；控件串流尾文法量化（事件索引仍未解）。
+2. QB：FreeBASIC -lang qb shim 後編譯到 .o 之外再連結成執行檔
+   （不執行產物），-w all 警告計數；BC.EXE 仍未驗證。
+3. LZX：查證 LZX0 為 2025-06 ecm fork 新格式、LZX1-7 為 2026-12 新增，
+   歷史流通樣本不存在（非未找到）；本地簽名掃描分母量化。
+4. DFM NE：外部真樣本方法證據（KAIZEN.EXE Delphi 1 NE，23 表單，
+   資源對齊 padding 需 trim 至 TPF0）；實作 padding-trim 抽取 +
+   合成 NE 往返 + 本地 NE 掃描分母擴大。本地真樣本仍 0。
+5. LE/LX type6：copy code 編碼器（greedy LZ，含全部 distance range
+   與權重減半壓力）往返驗證；本地 LE/LX 頁型別掃描分母。
+   真樣本仍 0。
+"""
+import collections
+import json
+import os
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WS = os.path.expanduser("~/workspace/win16_decompiler")
+parse_ne_segments=_VB4R22.parse_ne_segments
+vb4_procedures=_VB4R22.vb4_procedures
+scan_controls=_VB4R22.scan_controls
+vb4_descriptor_table=_Q25.vb4_descriptor_table
+blob_bytes=_VB425.blob_bytes
+extract_string_literals=_VB425.extract_string_literals
+split_pseudo_basic=_QB25.split_pseudo_basic
+apply_fb_shim=_QB25.apply_fb_shim
+compile_with_fbc=_QB25.compile_with_fbc
+scan_ne_resources=_DFM25.scan_ne_resources
+RT_RCDATA=_DFM25.RT_RCDATA
+parse_dfm_binary=_TPDFM.parse_dfm_binary
+dfm_stats=_TPDFM.dfm_stats
+_AdaptiveTree=_Q23._AdaptiveTree
+_WordBitWriter=_Q23._WordBitWriter
+_HUFF_RANGES=_Q23._HUFF_RANGES
+lx_type6_decode=_Q23.lx_type6_decode
+lx_page_types=_Q23.lx_page_types
+
+# ------------------------------------------------------------------ VB4-16
+def vb4_descriptor_table_v2(data, segments, desc):
+    """descriptor 表 v2 文法（r26 新證據，語意推定明標）。
+
+    r25 文法：[u32 size=8+4*count][u32 count][count*(u16 token,u16 type)]，
+    valid 1448/1498；invalid 50 支 size 恆多 4 bytes、全為 SETUP1 變體。
+    v2：type>=0x100（實證僅 0x0105，50 筆）的表項後帶 4-byte extension
+    (u16 ext0, u16 ext1)，ext1 恆為 2（50/50）；size=8+4*count+4*ext數。
+    此文法下 1498/1498 size 精確消耗。token/type/extension 語意未解，
+    不猜名（type 低 byte 5 與高 byte 1 的含義皆推定未證）。
+    """
+    base_t = vb4_descriptor_table(data, segments, desc)
+    seg = next((s for s in segments if s["index"] == desc["seg"]), None)
+    if seg is None or "table_size" not in base_t:
+        return {"valid": False, "note": "段不存在或表頭不可讀（明標）"}
+    tpos = seg["file_off"] + desc["desc_off"] + 24 + base_t["pre_len"]
+    size, count = base_t["table_size"], base_t["table_count"]
+    if count > 10000 or tpos + size > len(data) or size < 8:
+        return {"valid": False, "note": "表 size/count 異常（明標，不硬解）"}
+    entries, pos, ext_count = [], tpos + 8, 0
+    for _ in range(count):
+        if pos + 4 > tpos + size:
+            return {"valid": False, "note": "表項超出 size（明標）"}
+        token, typ = struct.unpack_from("<HH", data, pos)
+        pos += 4
+        ext = None
+        if typ >= 0x100:
+            if pos + 4 > tpos + size:
+                return {"valid": False, "note": "extension 超出 size（明標）"}
+            ext = struct.unpack_from("<HH", data, pos)
+            pos += 4
+            ext_count += 1
+        entries.append({"token": token, "type": typ, "ext": ext})
+    return {
+        "valid": pos == tpos + size,
+        "pre_len": base_t["pre_len"],
+        "table_size": size, "table_count": count,
+        "entries": entries, "ext_count": ext_count,
+        "footprint": 24 + base_t["pre_len"] + size,
+        "note": "v2 文法 size 精確消耗為實證；token/type/ext 語意推定未解",
+    }
+
+
+def vb4_opcode_boundary_table(blobs):
+    """opcode 統計建表嘗試（不命名語意）。
+
+    以字串字面值 token（08 33 文法，r25）為已知邊界錨點：
+    錨點起點恆為偶數偏移；錨點後下一個 word token 位於
+    off+10+len+(len%2)（偶數對齊，推定）。統計 blob 頭 word 與
+    錨點後 word 的分佈，建「邊界 token 候選表」；operand 長度與
+    語意仍未解，不猜名。回傳統計 dict。
+    """
+    heads, after, parity = collections.Counter(), collections.Counter(), \
+        collections.Counter()
+    anchors = 0
+    for blob in blobs:
+        if len(blob) >= 2:
+            heads[blob[:2].hex()] += 1
+        literals, _cand, _rej = extract_string_literals(blob)
+        for lit in literals:
+            anchors += 1
+            parity[lit["off"] % 2] += 1
+            j = lit["off"] + 10 + lit["len"] + (lit["len"] % 2)
+            if j + 1 < len(blob):
+                after[blob[j:j + 2].hex()] += 1
+    return {
+        "blobs": len(blobs), "string_anchors": anchors,
+        "anchor_parity": dict(parity),
+        "head_tokens_distinct": len(heads),
+        "head_top": heads.most_common(12),
+        "after_anchor_distinct": len(after),
+        "after_anchor_total": sum(after.values()),
+        "after_anchor_top": after.most_common(12),
+        "note": "邊界 token 候選表（統計）；opcode 語意/operand 長度未解，不命名",
+    }
+
+
+def vb4_control_tail_grammar(data):
+    """控件屬性流尾文法量化（事件索引嘗試，推定明標）。
+
+    scan_controls 的 stream（至下一控件記錄前）尾 6 bytes 型態統計：
+    ff 03 xx 00 00 00 為主型態。xx 語意未解（非 stub 索引：值域超出
+    stub 數），不宣稱為事件接線。回傳 (符合主型態數, 有尾可計數, 型態表)。
+    """
+    tails, n, main = collections.Counter(), 0, 0
+    for c in scan_controls(data):
+        if c["stream_len"] < 6:
+            continue
+        st = c["file_off"] + 1 + 2 + len(c["name"]) + 1
+        tail = data[st + c["stream_len"] - 6:st + c["stream_len"]]
+        n += 1
+        key = (tail[0], tail[1], tail[3], tail[4], tail[5])
+        tails[key] += 1
+        if tail[0] == 0xFF and tail[3:] == b"\x00\x00\x00":
+            main += 1
+    return {"controls_with_tail": n, "tail_ff_xx_000000": main,
+            "tail_patterns_top": [(list(k), v) for k, v in
+                                  tails.most_common(8)],
+            "note": "尾文法為統計型態；xx 語意未解，不宣稱事件接線"}
+
+
+def measure_vb4(sample_dir="/tmp/vb4samples_r21/exe"):
+    """16 支真樣本同口徑量化（樣本缺席明標 skipped）。"""
+    results_path = os.path.join(WS, "reports/round22_vb4/results.json")
+    samples = json.load(open(results_path, encoding="utf-8"))["samples"]
+    agg = {"samples_total": len(samples), "samples_present": 0,
+           "unique_procs": 0, "table_v1_valid": 0, "table_v2_valid": 0,
+           "table_entries_v2": 0, "ext_entries": 0, "ext1_values": {},
+           "c_by_file": {}, "controls": 0,
+           "tail_controls": 0, "tail_ff_000000": 0, "per_sample": {}}
+    blobs = []
+    ext1 = collections.Counter()
+    for s in samples:
+        path = os.path.join(sample_dir, s["file"])
+        if not os.path.exists(path):
+            agg["per_sample"][s["file"]] = "skipped: sample missing（未驗證）"
+            continue
+        data = open(path, "rb").read()  # noqa
+        segs = parse_ne_segments(data)
+        agg["samples_present"] += 1
+        v1 = v2 = uniq = 0
+        cvals = collections.Counter()
+        for pr in vb4_procedures(data):
+            if not pr["descriptor"]:
+                continue
+            uniq += 1
+            cvals[pr["descriptor"]["c"]] += 1
+            t1 = vb4_descriptor_table(data, segs, pr["descriptor"])
+            t2 = vb4_descriptor_table_v2(data, segs, pr["descriptor"])
+            v1 += bool(t1["valid"])
+            v2 += bool(t2["valid"])
+            if t2["valid"]:
+                agg["table_entries_v2"] += t2["table_count"]
+                agg["ext_entries"] += t2["ext_count"]
+                for e in t2["entries"]:
+                    if e["ext"] is not None:
+                        ext1[e["ext"][1]] += 1
+            blobs.append(blob_bytes(data, segs, pr["descriptor"]))
+        tail = vb4_control_tail_grammar(data)
+        agg["unique_procs"] += uniq
+        agg["table_v1_valid"] += v1
+        agg["table_v2_valid"] += v2
+        agg["controls"] += len(scan_controls(data))
+        agg["tail_controls"] += tail["controls_with_tail"]
+        agg["tail_ff_000000"] += tail["tail_ff_xx_000000"]
+        agg["c_by_file"][s["file"]] = dict(cvals)
+        agg["per_sample"][s["file"]] = {
+            "unique": uniq, "table_v1_valid": v1, "table_v2_valid": v2}
+    agg["ext1_values"] = {str(k): v for k, v in ext1.items()}
+    agg["opcode_boundary"] = vb4_opcode_boundary_table(blobs)
+    agg["degree"] = {
+        "descriptor_table": "實驗（v2 文法 1498/1498 size 自洽；語意未解）"
+        if agg["samples_present"] else "未驗證（樣本缺席）",
+        "event_wiring": "僅偵測（尾文法量化，索引文法未找到，不猜名）",
+        "opcode_semantics": "未支援（邊界 token 統計表嘗試，不命名）",
+    }
+    return agg
+
+
+# ------------------------------------------------------------------ QB
+def ensure_lib_symlinks(libdir="/tmp/r26u/liblink"):
+    """環境修補（明標）：系統缺 libncurses.so 等 dev symlink 時，
+    在 libdir 建指向 .so.N 的 symlink 供 ld 使用。非程式碼問題。"""
+    os.makedirs(libdir, exist_ok=True)
+    made = []
+    for name in ("ncurses", "tinfo", "Xpm", "Xrandr", "X11", "Xext"):
+        dst = os.path.join(libdir, "lib%s.so" % name)
+        if os.path.exists(dst):
+            continue
+        for cand in ("/usr/lib/x86_64-linux-gnu/lib%s.so" % name,):
+            if os.path.exists(cand):
+                os.symlink(cand, dst)
+                made.append(name)
+                break
+        else:
+            import glob as _glob
+            hits = sorted(_glob.glob(
+                "/usr/lib/x86_64-linux-gnu/lib%s.so.*" % name))
+            if hits:
+                os.symlink(hits[0], dst)
+                made.append(name)
+    return made
+
+
+def qb_compile_and_link(lines, fbc, libdir="/tmp/r26u/liblink"):
+    """fbc -lang qb -w all 編譯並連結（不執行產物）。
+    無 fbc 明標 skipped。回傳 status/warnings/errors/exe_size。"""
+    if not fbc or not os.path.exists(fbc):
+        return {"status": "skipped", "reason": "fbc not found（未驗證）"}
+    ensure_lib_symlinks(libdir)
+    with tempfile.TemporaryDirectory(prefix="qb26_") as d:
+        src = os.path.join(d, "prog.bas")
+        with open(src, "w", encoding="latin1", errors="replace") as fh:
+            fh.write("\n".join(lines) + "\n")
+        proc = subprocess.run(
+            [fbc, "-lang", "qb", "-w", "all", "-maxerr", "200",
+             "-Wl", "-L" + libdir, "-l", "tinfo", src],
+            capture_output=True, text=True, timeout=300, cwd=d)
+        out = proc.stdout + proc.stderr
+        exe = os.path.join(d, "prog")
+        return {
+            "status": "ok" if proc.returncode == 0 else "failed",
+            "returncode": proc.returncode,
+            "warnings": sum(1 for ln in out.splitlines()
+                            if "warning" in ln.lower()),
+            "errors": [ln for ln in out.splitlines()
+                       if "error" in ln.lower()][:10],
+            "exe_size": os.path.getsize(exe) if os.path.exists(exe) else None,
+            "note": "連結產物未執行；FreeBASIC 通過 != BC.EXE 通過",
+        }
+
+
+def measure_qb(fbc=None):
+    fbc = fbc or os.environ.get("FBC") or \
+        "/tmp/r26u/FreeBASIC-1.10.1-ubuntu-22.04-x86_64/bin/fbc"
+    text = open(os.path.join(WS, "reports/round21_qb/偽BASIC完整版.txt"),
+                encoding="utf-8").read()
+    parts = split_pseudo_basic(text)
+    out = {"files": {}, "total": len(parts), "raw_ok": 0,
+           "shim_obj_ok": 0, "shim_link_ok": 0, "shim_warnings": 0,
+           "fbc": fbc if os.path.exists(fbc) else None,
+           "degree": "可用（FreeBASIC -lang qb 替代編譯+連結驗證）/"
+                     "BC.EXE 未驗證（靜態不執行）"}
+    for name, lines in sorted(parts.items()):
+        raw = compile_with_fbc(lines, fbc)
+        shim, records = apply_fb_shim(lines)
+        obj = compile_with_fbc(shim, fbc)
+        link = qb_compile_and_link(shim, fbc)
+        out["raw_ok"] += raw["status"] == "ok"
+        out["shim_obj_ok"] += obj["status"] == "ok"
+        out["shim_link_ok"] += link["status"] == "ok"
+        out["shim_warnings"] += link.get("warnings", 0)
+        out["files"][name] = {
+            "lines": len(lines),
+            "raw_status": raw["status"],
+            "raw_errors": raw.get("error_count"),
+            "shim_records": len(records),
+            "shim_obj_status": obj["status"],
+            "shim_obj_size": obj.get("obj_size"),
+            "shim_link_status": link["status"],
+            "shim_link_warnings": link.get("warnings"),
+            "shim_exe_size": link.get("exe_size"),
+        }
+    if not os.path.exists(fbc):
+        out["degree"] = "未驗證（fbc 缺席，skipped 明標）"
+    return out
+
+
+# ------------------------------------------------------------------ LZX
+LZX_HISTORY = {
+    "finding": "LZX0 為 ecm LZEXE fork 2025-06 新 stub 格式，"
+               "LZX1-LZX7 為 2026-12 新增 variant；歷史流通樣本不存在"
+               "（格式誕生前不可能有），非「未找到」",
+    "sources": [
+        "https://pushbx.org/ecm/dokuwiki/doku.php?id=blog:pushbx:2025:0629_june_work",
+        "https://pushbx.org/ecm/dokuwiki/doku.php?id=blog:pushbx:2026:1220_mid_late_december_work_on_lzexe_ident86",
+        "https://pushbx.org/ecm/doc/lzexe.txt",
+    ],
+    "note": "廠商/作者文件查證；自產真格式樣本 27/27 為 r25 結果，"
+            "本輪不重計",
+}
+
+
+def classify_lz_signature(data):
+    """MZ offset 0x1C 簽名分類（LZ09/LZ91/LZX0-7/其他/無）。"""
+    if len(data) < 0x20 or data[:2] not in (b"MZ", b"ZM"):
+        return None
+    sig = data[0x1C:0x20]
+    try:
+        text = sig.decode("ascii")
+    except UnicodeDecodeError:
+        return "non-ascii"
+    if re.fullmatch(r"LZ(09|91|X[0-7])", text):
+        return text
+    return "other:" + text if text.isprintable() else "non-ascii"
+
+
+def measure_lzx(root=None):
+    """本地 samples 樹 MZ 簽名掃描分母（靜態讀取，不執行）。"""
+    root = root or os.path.join(WS, "samples")
+    counts, files = collections.Counter(), 0
+    for dirpath, _dirs, names in os.walk(root):
+        if "_dl" in dirpath:
+            continue
+        for name in names:
+            if not re.search(r"\.(exe|dll|com|ocx|vbx)$", name, re.I):
+                continue
+            path = os.path.join(dirpath, name)
+            try:
+                with open(path, "rb") as fh:
+                    head = fh.read(0x20)
+            except OSError:
+                continue
+            sig = classify_lz_signature(head)
+            if sig is None:
+                continue
+            files += 1
+            counts[sig if sig.startswith("LZ") else "other"] += 1
+    return {"mz_files_scanned": files, "signatures": dict(counts),
+            "lzx_historical_found": sum(v for k, v in counts.items()
+                                        if k.startswith("LZX")),
+            "history": LZX_HISTORY,
+            "degree": "可用（ecm 自產真格式 27/27，r25）；"
+                      "歷史樣本不存在（查證結論，非未驗證）"}
+
+
+# ------------------------------------------------------------------ DFM NE
+def extract_dfm_from_ne(data):
+    """NE RT_RCDATA 中抽 DFM（r26：對齊 padding trim）。
+
+    外部真樣本證據：KAIZEN.EXE（Delphi 1 NE）資源長度以對齊單位
+    圓整，TPF0 前可能有 padding，trim 至 TPF0 後可解析 23 表單
+    （https://helgesver.re/articles/reading-90s-cd-roms-without-running-them）。
+    本函式：逐 RT_RCDATA 資源找 TPF0（前 64 bytes 內），自 TPF0 起
+    解析，consumed 與剩餘長度分開回報（尾 padding 明標）。
+    """
+    found = []
+    for r in scan_ne_resources(data):
+        if r["type_id"] != RT_RCDATA:
+            continue
+        blob = data[r["offset"]:r["offset"] + r["length"]]
+        at = blob.find(b"TPF0", 0, 64)
+        if at < 0:
+            continue
+        body = blob[at:]
+        root, consumed, note = parse_dfm_binary(body)
+        found.append({
+            "res_id": r["id"], "offset": r["offset"],
+            "length": r["length"], "tpf0_at": at,
+            "padding_before": at,
+            "consumed": consumed,
+            "trailing_after_consumed": len(body) - consumed,
+            "note": note,
+            "stats": dfm_stats(root) if root else {},
+        })
+    return found
+
+
+def build_minimal_dfm(class_name="TForm1", name="Form1",
+                      props=(("Caption", 6, "Hi"), ("OnClick", 7, "BtnClick"))):
+    """自製最小 binary DFM（TPF0 + 元件 + 屬性 + 子元件終止）。
+    僅供合成往返測試，非真樣本。"""
+    def ss(s):
+        b = s.encode("ascii")
+        return bytes([len(b)]) + b
+    out = bytearray(b"TPF0")
+    out += ss(class_name) + ss(name)
+    for key, typ, val in props:
+        out += ss(key) + bytes([typ]) + ss(val)
+    out += b"\x00"      # 屬性終止
+    out += b"\x00"      # 子元件終止
+    return bytes(out)
+
+
+def build_synthetic_ne(resources, shift=4):
+    """自製 NE（合成，明標）：resources=[(type_id, id_or_name, blob,
+    padding_before)]。id 為 int 時存 ordinal（高 bit）；為 str 時存
+    名稱表偏移。資源資料以 1<<shift 對齊，padding 填 0。"""
+    unit = 1 << shift
+    # 資源表佈局：shift u16 + 每 type 群組 (type,count,reserved u32
+    # + count*12) + 終止 u16 0 + 名稱字串
+    groups = collections.OrderedDict()
+    for type_id, rid, blob, pad in resources:
+        groups.setdefault(type_id, []).append((rid, blob, pad))
+    table_len = 2 + sum(8 + 12 * len(v) for v in groups.values()) + 2
+    names, name_off = bytearray(), {}
+    for type_id, items in groups.items():
+        for rid, _blob, _pad in items:
+            if isinstance(rid, str) and rid not in name_off:
+                name_off[rid] = table_len + len(names)
+                b = rid.encode("ascii")
+                names += bytes([len(b)]) + b
+    ne_off = 0x40
+    rsrc_off = 64                      # 相對 NE header
+    data_start = ne_off + rsrc_off + table_len + len(names)
+    data_start = (data_start + unit - 1) // unit * unit
+    table = bytearray(struct.pack("<H", shift))
+    blobs, cursor = bytearray(), data_start
+    for type_id, items in groups.items():
+        table += struct.pack("<HHI", type_id, len(items), 0)
+        for rid, blob, pad in items:
+            total = pad + len(blob)
+            length_units = (total + unit - 1) // unit
+            rid_field = (0x8000 | rid) if isinstance(rid, int) \
+                else name_off[rid]
+            table += struct.pack("<HHHHI", cursor // unit, length_units,
+                                 0, rid_field, 0)  # +reserved u32
+            chunk = b"\x00" * pad + blob
+            chunk += b"\x00" * (length_units * unit - len(chunk))
+            blobs += chunk
+            cursor += len(chunk)
+    table += struct.pack("<H", 0) + names
+    header = bytearray(64)
+    header[0:2] = b"NE"
+    struct.pack_into("<H", header, 36, rsrc_off)
+    mz = bytearray(ne_off)
+    mz[0:2] = b"MZ"
+    struct.pack_into("<I", mz, 0x3C, ne_off)
+    out = bytes(mz) + bytes(header) + bytes(table)
+    out += b"\x00" * (data_start - len(out)) + bytes(blobs)
+    return out
+
+
+def measure_dfm_ne():
+    """本地 NE 掃描分母擴大：samples 樹 + /tmp VB4 樣本（若在）。"""
+    roots = [os.path.join(WS, "samples")]
+    if os.path.isdir("/tmp/vb4samples_r21/exe"):
+        roots.append("/tmp/vb4samples_r21/exe")
+    ne_files = rcdata = tpf0_hits = scanned = 0
+    for root in roots:
+        for dirpath, _dirs, names in os.walk(root):
+            if "_dl" in dirpath:
+                continue
+            for name in names:
+                if not re.search(r"\.(exe|dll|ocx|vbx)$", name, re.I):
+                    continue
+                path = os.path.join(dirpath, name)
+                try:
+                    data = open(path, "rb").read()  # noqa
+                except OSError:
+                    continue
+                scanned += 1
+                if len(data) < 0x40 or data[:2] != b"MZ":
+                    continue
+                ne = struct.unpack_from("<I", data, 0x3C)[0]
+                if ne + 2 > len(data) or data[ne:ne + 2] != b"NE":
+                    continue
+                ne_files += 1
+                rcdata += sum(1 for r in scan_ne_resources(data)
+                              if r["type_id"] == RT_RCDATA)
+                tpf0_hits += len(extract_dfm_from_ne(data))
+    # 合成往返（含 padding 與命名/ordinal 兩種 id）
+    dfm = build_minimal_dfm()
+    synth = build_synthetic_ne([
+        (RT_RCDATA, "TFORM1", dfm, 0),
+        (RT_RCDATA, 7, dfm, 5),          # 對齊 padding 情境
+        (RT_RCDATA, 8, b"not a dfm at all", 0),
+        (0x8002, 1, b"\x00" * 32, 0),    # 非 RCDATA 不應誤判
+    ], shift=4)
+    synth_found = extract_dfm_from_ne(synth)
+    return {
+        "files_scanned": scanned, "ne_files": ne_files,
+        "rt_rcdata_resources": rcdata, "tpf0_dfm_found": tpf0_hits,
+        "synthetic_roundtrip": {
+            "resources": 4, "dfm_found": len(synth_found),
+            "padding_before": [f["padding_before"] for f in synth_found],
+            "consumed": [f["consumed"] for f in synth_found],
+            "dfm_len": len(dfm)},
+        "external_evidence": "KAIZEN.EXE Delphi 1 NE 23 表單以同法抽出"
+                             "（外部文章，非本輪驗證）",
+        "degree": "實驗（padding-trim 抽取+合成往返；本地真樣本 0，"
+                  "Delphi 1 NE 真資源未驗證）",
+    }
+
+
+# ------------------------------------------------------------------ LE type6
+def lx_type6_encode(page):
+    """type6 編碼器（r26：greedy copy code，合成往返用）。
+
+    copy 限制（規格）：distance >= length（distance=extra+length+base，
+    extra>=0），length 3..66，range 依 distance-length 落點選。
+    回傳 (encoded_bytes, stats)。不宣稱為真 linker 產物。
+    """
+    tree = _AdaptiveTree()
+    wr = _WordBitWriter()
+    stats = {"literals": 0, "copies": 0, "copy_ranges": collections.Counter(),
+             "halvings": 0}
+    i, n = 0, len(page)
+    index = collections.defaultdict(list)
+
+    def emit(code):
+        wr.put_bits(tree.path_bits(code))
+        before = tree.weight[1]
+        tree.update(code)
+        if before < 2000 <= before + 1 or tree.weight[1] < before:
+            stats["halvings"] += 1
+
+    while i < n:
+        best_len, best_dist = 0, 0
+        if i + 3 <= n:
+            for pos in index.get(page[i:i + 3], [])[-64:]:
+                dist = i - pos
+                if dist < 3:
+                    continue
+                max_len = min(66, n - i, dist)   # distance>=length
+                length = 0
+                while length < max_len and page[pos + length] == page[i + length]:
+                    length += 1
+                if length > best_len:
+                    best_len, best_dist = length, dist
+        if best_len >= 3:
+            # 選 range：extra=dist-length-base 須落在 nbits 範圍
+            chosen = None
+            for rng, (nbits, base) in enumerate(_HUFF_RANGES):
+                extra = best_dist - best_len - base
+                if 0 <= extra < (1 << nbits):
+                    chosen = (rng, nbits, extra)
+                    break
+            if chosen is not None:
+                rng, nbits, extra = chosen
+                code = 257 + rng * 64 + (best_len - 3)
+                emit(code)
+                wr.put_extra_lsb(extra, nbits)
+                stats["copies"] += 1
+                stats["copy_ranges"][rng] += 1
+                for j in range(i, min(i + best_len, n - 2)):
+                    index[page[j:j + 3]].append(j)
+                i += best_len
+                continue
+        emit(page[i])
+        stats["literals"] += 1
+        if i + 3 <= n:
+            index[page[i:i + 3]].append(i)
+        i += 1
+    emit(256)
+    stats["copy_ranges"] = dict(stats["copy_ranges"])
+    return wr.finish(), stats
+
+
+def lx_type6_roundtrip(page):
+    encoded, stats = lx_type6_encode(page)
+    decoded, consumed = lx_type6_decode(encoded, len(page))
+    return {"ok": decoded == page, "encoded_len": len(encoded),
+            "consumed": consumed, "stats": stats}
+
+
+def measure_le_type6():
+    """本地 LE/LX 頁型別掃描 + 合成往返壓力（真樣本 0 明標）。"""
+    import random
+    rng = random.Random(26)
+    pages = {
+        "empty": b"",
+        "literal_256": bytes(range(256)),
+        "repetitive_4096": (b"Win16!" * 683)[:4096],
+        "random_4096": bytes(rng.randrange(256) for _ in range(4096)),
+        "text_4096": (b"the quick brown fox jumps over the lazy dog. "
+                      * 93)[:4096],
+        # 大 distance copy：頭部圖案在 3000 bytes 後重現
+        "far_copy": b"ABCDEFGH" + bytes(rng.randrange(256)
+                                        for _ in range(3000)) + b"ABCDEFGH" * 4,
+        # range 5/6 需 distance>4096，僅 page_size>4096 時可達（推定）
+        "far_copy_20k": (b"UniqueHeadPattern!" * 4
+                         + bytes(rng.randrange(256) for _ in range(21500))
+                         + b"UniqueHeadPattern!" * 4),
+    }
+    rt = {name: lx_type6_roundtrip(page) for name, page in pages.items()}
+    le_dir = os.path.join(WS, "samples/le")
+    page_types, files = collections.Counter(), 0
+    if os.path.isdir(le_dir):
+        for name in sorted(os.listdir(le_dir)):
+            path = os.path.join(le_dir, name)
+            if not os.path.isfile(path):
+                continue
+            counts = lx_page_types(open(path, "rb").read())
+            if counts:
+                files += 1
+                page_types.update(counts)
+    return {
+        "roundtrip": {k: {"ok": v["ok"], "encoded_len": v["encoded_len"],
+                          "copies": v["stats"]["copies"],
+                          "copy_ranges": v["stats"]["copy_ranges"],
+                          "halvings": v["stats"]["halvings"]}
+                      for k, v in rt.items()},
+        "roundtrip_ok": sum(v["ok"] for v in rt.values()),
+        "roundtrip_total": len(rt),
+        "local_le_lx_files": files,
+        "local_page_types": {str(k): v for k, v in sorted(page_types.items())},
+        "type6_true_samples": page_types.get(6, 0),
+        "degree": "實驗（copy 編碼器往返+減半壓力；真樣本 0，未驗證）",
+    }
+
+
+# ------------------------------------------------------------------ 量化入口
+def measure_all(fbc=None):
+    return {
+        "round": 26, "prototype": "B_完全不能解項",
+        "vb4": measure_vb4(),
+        "qb": measure_qb(fbc),
+        "lzx": measure_lzx(),
+        "dfm_ne": measure_dfm_ne(),
+        "le_type6": measure_le_type6(),
+    }
+
+
+if __name__ == "__main__":
+    result = measure_all(sys.argv[1] if len(sys.argv) > 1 else None)
+    out_path = os.path.join(HERE, "量化.json")
+    with open(out_path, "w", encoding="utf-8") as fh:
+        json.dump(result, fh, ensure_ascii=False, indent=1, default=str)
+    print("wrote", out_path)
+    print("VB4 table v2", result["vb4"]["table_v2_valid"], "/",
+          result["vb4"]["unique_procs"])
+    print("QB link", result["qb"]["shim_link_ok"], "/", result["qb"]["total"])
+    print("LZX historical", result["lzx"]["lzx_historical_found"],
+          "scanned", result["lzx"]["mz_files_scanned"])
+    print("DFM NE tpf0", result["dfm_ne"]["tpf0_dfm_found"],
+          "ne_files", result["dfm_ne"]["ne_files"])
+    print("LE type6 roundtrip", result["le_type6"]["roundtrip_ok"], "/",
+          result["le_type6"]["roundtrip_total"],
+          "true samples", result["le_type6"]["type6_true_samples"])
+'''
+
+_R26_CACHE = None
+_R26_STATS = collections.Counter()
+
+def _r26_load():
+    global _R26_CACHE
+    if _R26_CACHE is not None:
+        return _R26_CACHE
+    import types as _types
+    def _mk(name, code, extra=None):
+        mod = _types.ModuleType(name)
+        mod.__dict__["__file__"] = "<win16_decompiler:%s>" % name
+        if extra:
+            mod.__dict__.update(extra)
+        exec(compile(code, mod.__dict__["__file__"], "exec"), mod.__dict__)
+        return mod
+    goto = _mk("_r26_goto", _R26_SRC_GOTO,
+               {"_GOTO22": _r22_load()["goto"],
+                "_GOTO23": _r23_load()["goto"],
+                "_GOTO24": _r24_load()["goto"],
+                "_GOTO25": _r25_load()["goto"]})
+    types26 = _mk("_r26_types", _R26_SRC_TYPES)
+    queue = _mk("_r26_queue", _R26_SRC_QUEUE)
+    unsolvable = _mk("_r26_unsolvable", _R26_SRC_UNSOLVABLE,
+                     {"_VB4R22": _r22_load()["vb4"],
+                      "_Q25": _r25_load()["queue"],
+                      "_VB425": _r25_load()["vb4"],
+                      "_QB25": _r25_load()["qb"],
+                      "_DFM25": _r25_load()["dfm"],
+                      "_TPDFM": _r22_load()["tp"],
+                      "_Q23": _r23_load()["queue"]})
+    _R26_CACHE = {"goto": goto, "types": types26, "queue": queue,
+                  "unsolvable": unsolvable}
+    return _R26_CACHE
+
+def _r26_switch_downgrade(lines, stats):
+    """switch cmp+sub<=4 口徑對齊降級 v2（WM_ 保留、case 值保留於
+    條件）；由後往前套用避免位移，stats 分 plain/dowhile。"""
+    t = _r26_load()["types"]
+    code = "\n".join(lines)
+    if "switch" not in code:
+        return lines
+    for sw in reversed(t.parse_switches(code)):
+        if not t.downgrade_eligible26(sw, max_cases=4):
+            continue
+        out, why = t.switch_transform26(sw)
+        if out is None:
+            continue
+        # 保留 switch 行的縮排
+        ls = code.rfind("\n", 0, sw["start"]) + 1
+        indent = code[ls:sw["start"]]
+        if indent.strip():
+            continue
+        repl = "\n".join((indent + l) if l else l
+                         for l in out.splitlines())
+        code = code[:ls] + repl + code[sw["end"] + 1:]
+        stats["switch_downgraded26_" + why] += 1
+    return code.splitlines()
+
+# Round27 整合（CPU/真結構化/switch v3/強型別/不能解項證據）
+
+_R27_SRC_CPU = r'''#!/usr/bin/env python3
+"""Win16 反編譯器第二十七輪 A 路原型：CPU 優化（不改主程式）。
+
+背景（第二十六輪）：30 檔 goto 1,747、CPU process_time 861.7 秒
+（第25輪 756.6 秒，+13.9%）。退步主因大函式（>500 行）增量
+cleanup 試跑：PRE2 141 次大函式 r26_pass 幾乎零接受（inc_accept
+無、goto 僅 -1）、WOLF3D 17 次零接受；JAZZ 靠 flag22 單 plan
+逐 step 接受 64 次，每 step 又重跑 backward/true24/flag23 三個
+已 exhausted 的 pass（exhausted.clear()）。
+
+profile/微基準證據（最終輸出形狀 proxy，明標）：
+- PRE2 sub_1D06F（6,548 行）r26_pass 0.762 秒零變化；拆解：
+  simplify_fast delegate 0.17、flag22 step 0.082+逐 plan trial
+  metrics 0.054/支、true24 0.055、Parsed 0.023、audit 0.107。
+  flag22 僅 3 支 plan、行數 delta 20/22/24，預算上限
+  4.0×goto減少(1)=4，必然全拒，卻逐支建 trial+metrics+guard。
+- JAZZ sub_2958（3,495 行）最終形狀 r26_pass 14.0 秒再接受
+  32 step：每 step 重跑三個 exhausted pass + flag22 全 plan
+  生成（60 支 plan，delta 多為 2）。
+- r25 階段大函式已跑 r25_simplify_pass，r26 收尾 simplify_fast
+  對未變化 cur 再 delegate 同一輸入（PRE2 delegate 147 次）。
+
+招式（install(m) monkeypatch，整合時內嵌命名空間同 r22-r26 模式）：
+1. exact 快取：Parsed（tuple(lines) 鍵、總行數上限）、
+   unique_sets/metrics/audit/_cheap_metrics、strip_code lru。
+   Parsed 物件只讀＋純函式懶快取（_last_use 等），共享安全。
+2. pass memo：r25_simplify_pass 以 (tuple(lines),參數) memo，
+   stats delta 重播；deadline 啟動中 bypass（保留
+   _R20Deadline 語意）。輸出逐字不變。（r22/r23/r24/backward
+   memo 子集實測命中 0，已移除。）
+3. r26 增量 cleanup 快版（取代 goto26.r26_cleanup_incremental，
+   預算/guard/收尾 audit 同原版）：
+   a. plan 預算預篩：flag22/flag23 plan 先以 plan 結構算 exact
+      delta（行數含 decl 去重/reset 去重、goto、flag_decl、
+      placeholder），預算必然失敗者不建 trial、不跑
+      metrics/guard。含字串/註解行不預篩（保守）。
+   b. flag22 batch：同輪多支不衝突（goto22._plans_conflict＋
+      segment 去重同 r22 pass）且累計預算通過的 plan 一次
+      套用、guard 一次；batch guard/預算不過退回原單 plan
+      逐支試（保底同原版接受路徑）。
+   c. exhausted 節流：已 exhausted 的 pass 不在每次接受後
+      全清重跑，改每 8 次接受或收尾前重試一次。
+   d. backward 預篩：無 backward goto 直接跳過（exact）。
+   e. deadline：deadline_s 未給且 >500 行時預設
+      clamp(0.35+0.0005×行數, 0.5, 8.0) 秒（process_time，
+      pass/step 之間檢查；backward 轉交剩餘額度）。超時保留
+      已接受 step＋simplify 收尾（同原版 deadline 語意）。
+   f. metrics(cur) 快取於增量迴圈，budget 以 delta 計算，
+      不再每 plan metrics(trial) 全文 join+regex。
+
+語意：1/2/3a/3d 輸出逐字不變；3b/3c/3e 可能改變接受順序/
+時機，goto 以子集量測驗證不退步、唯一 callee/字串遺失 0
+（guard 同原版）。樣本只靜態分析、絕不執行；無樣本專用模板。
+"""
+import collections
+import functools
+import re
+import time
+
+STATS = collections.Counter()
+_INSTALLED = False
+
+
+# ------------------------------------------------------------------
+# 1. exact 快取
+# ------------------------------------------------------------------
+class _BoundedCache:
+    """tuple(lines) 鍵快取，總行數上限，超限全清（簡單、防爆記憶體）。"""
+
+    def __init__(self, max_total_lines=3_000_000, min_lines=80):
+        self.cache = {}
+        self.total = 0
+        self.max_total = max_total_lines
+        self.min_lines = min_lines
+
+    def get(self, lines):
+        if len(lines) < self.min_lines:
+            return None, None
+        key = tuple(lines)
+        return key, self.cache.get(key)
+
+    def put(self, key, lines_len, value):
+        if key is None:
+            return
+        if self.total + lines_len > self.max_total:
+            self.cache.clear()
+            self.total = 0
+            STATS["cache_cleared"] += 1
+        self.cache[key] = value
+        self.total += lines_len
+
+
+def _install_caches(m, g22, g25, mods):
+    # strip_code lru（行文字跨 pass 大量重複）
+    orig_strip = g22.strip_code
+    cached_strip = functools.lru_cache(maxsize=262144)(orig_strip)
+    for mod in mods:
+        if getattr(mod, "strip_code", None) is orig_strip:
+            mod.strip_code = cached_strip
+    g22.strip_code = cached_strip
+
+    # Parsed 快取
+    orig_parsed = g22.Parsed
+    pcache = _BoundedCache()
+
+    def parsed_cached(lines):
+        key, hit = pcache.get(lines)
+        if hit is not None:
+            STATS["parsed_hit"] += 1
+            return hit
+        # 私有副本：呼叫端之後原地修改 lines 不污染快取 Parsed.lines
+        obj = orig_parsed(list(lines))
+        if key is not None:
+            pcache.put(key, len(lines), obj)
+            STATS["parsed_miss"] += 1
+        return obj
+
+    for mod in mods:
+        if getattr(mod, "Parsed", None) is orig_parsed:
+            mod.Parsed = parsed_cached
+    g22.Parsed = parsed_cached
+
+    # unique_sets / metrics / audit / _cheap_metrics 快取
+    def wrap_lines_fn(orig, name, copy_fn):
+        cache = _BoundedCache()
+
+        def wrapped(lines, *a, **kw):
+            if a or kw:
+                return orig(lines, *a, **kw)
+            key, hit = cache.get(lines)
+            if hit is not None:
+                STATS[name + "_hit"] += 1
+                return copy_fn(hit)
+            out = orig(lines)
+            if key is not None:
+                cache.put(key, len(lines), out)
+            return copy_fn(out)
+
+        return wrapped
+
+    def copy_unique(t):
+        return (set(t[0]), set(t[1]), set(t[2]))
+
+    orig_unique = g22.unique_sets
+    wrapped_unique = wrap_lines_fn(orig_unique, "unique", copy_unique)
+    for mod in mods:
+        if getattr(mod, "unique_sets", None) is orig_unique:
+            mod.unique_sets = wrapped_unique
+    g22.unique_sets = wrapped_unique
+
+    if g25 is not None:
+        orig_metrics = g25.metrics
+        wrapped_metrics = wrap_lines_fn(orig_metrics, "metrics", dict)
+        g25.metrics = wrapped_metrics
+        for mod in mods:
+            if getattr(mod, "metrics", None) is orig_metrics:
+                mod.metrics = wrapped_metrics
+
+    orig_audit = g22.audit
+    wrapped_audit = wrap_lines_fn(orig_audit, "audit", dict)
+    for mod in mods:
+        if getattr(mod, "audit", None) is orig_audit:
+            mod.audit = wrapped_audit
+    g22.audit = wrapped_audit
+
+    # _cheap_metrics 以 Parsed 物件 id 快取（Parsed 已共享）
+    orig_cheap = g22._cheap_metrics
+    cheap_cache = {}
+
+    def cheap_cached(parsed):
+        hit = cheap_cache.get(id(parsed))
+        if hit is not None and hit[0] is parsed:
+            STATS["cheap_hit"] += 1
+            return dict(hit[1])
+        out = orig_cheap(parsed)
+        if len(cheap_cache) >= 4096:
+            cheap_cache.clear()
+        cheap_cache[id(parsed)] = (parsed, out)
+        return dict(out)
+
+    g22._cheap_metrics = cheap_cached
+    for mod in mods:
+        if getattr(mod, "_cheap_metrics", None) is orig_cheap:
+            mod._cheap_metrics = cheap_cached
+
+
+# ------------------------------------------------------------------
+# 2. pass memo（stats delta 重播、deadline bypass）
+# ------------------------------------------------------------------
+def _install_pass_memo(m, targets):
+    """targets: [(module, attr)]，函式簽名 (lines, stats, *a, **kw)。"""
+    for mod, attr in targets:
+        orig = getattr(mod, attr, None)
+        if orig is None or getattr(orig, "_r27_memo", False):
+            continue
+        cache = _BoundedCache()
+
+        def make(orig, attr, cache):
+            def wrapped(lines, stats=None, *a, **kw):
+                # deadline 啟動中不 memo：保留超時拒絕語意
+                try:
+                    if m._R20_DEADLINE.get() is not None:
+                        return orig(lines, stats, *a, **kw)
+                except Exception:
+                    pass
+                if len(lines) < 80:
+                    return orig(lines, stats, *a, **kw)
+                key = (tuple(lines), a, tuple(sorted(kw.items())))
+                hit = cache.cache.get(key)
+                if hit is not None:
+                    STATS["memo_hit_" + attr] += 1
+                    out, delta = hit
+                    if stats is not None:
+                        for k, v in delta.items():
+                            stats[k] = stats.get(k, 0) + v
+                    return list(out)
+                before = dict(stats) if stats is not None else {}
+                out = orig(lines, stats, *a, **kw)
+                if stats is not None:
+                    delta = {k: v - before.get(k, 0)
+                             for k, v in stats.items()
+                             if isinstance(v, int)
+                             and v != before.get(k, 0)}
+                else:
+                    delta = {}
+                cache.put(key, len(lines), (tuple(out), delta))
+                STATS["memo_miss_" + attr] += 1
+                return out
+
+            wrapped._r27_memo = True
+            return wrapped
+
+        setattr(mod, attr, make(orig, attr, cache))
+
+
+# ------------------------------------------------------------------
+# 3. r26 增量 cleanup 快版
+# ------------------------------------------------------------------
+def _make_fast_incremental(g22, g23, g24, g25, g26):
+    goto_ref_re = g25.GOTO_REF_RE
+    decl_re = g25.DECL_RE
+    cpu_flag_re = g25.CPU_FLAG_RE
+    label_re = re.compile(r"^\s*(L_[0-9A-Fa-f]+|loc_\w+):")
+
+    comment_re = re.compile(r"/\*.*?\*/")
+
+    def line_delta_counts(new_lines, old_lines):
+        """(goto, flag_decl, placeholder) delta，與 metrics 口徑一致：
+        goto 剝 /* */ 註解、placeholder/decl 用原文。跨行註解
+        （/* 無同行 */）回 None 保守不預篩。"""
+        dg = dd = dp = 0
+        for sign, ls in ((1, new_lines), (-1, old_lines)):
+            for l in ls:
+                if "/*" in comment_re.sub("", l):
+                    return None
+                dg += sign * len(goto_ref_re.findall(
+                    comment_re.sub("", l)))
+                dd += sign * (1 if decl_re.match(l) else 0)
+                dp += sign * len(cpu_flag_re.findall(l))
+        return dg, dd, dp
+
+    def decl_names(lines):
+        names = set()
+        for l in lines:
+            mm = decl_re.match(l)
+            if mm:
+                names.add(mm.group(1))
+        return names
+
+    def plan22_delta(lines, pl, existing_decls):
+        """flag22 plan exact delta 或 None（不可預篩）。"""
+        if pl.replacement is None:
+            return None
+        seen = set()
+        ins_texts = []
+        for pos, key, text, _seg in pl.inserts:
+            if key[0] in ("reset", "breakcheck"):
+                if (pos, text) in seen:
+                    continue
+                seen.add((pos, text))
+            ins_texts.append(text)
+        decl_new = 1 if (pl.flag and pl.flag not in existing_decls) else 0
+        d_lines = (len(pl.replacement) - 1) + len(ins_texts) + decl_new
+        new_ls = list(pl.replacement) + ins_texts
+        if decl_new:
+            new_ls.append("    int %s = 0;" % pl.flag)
+        old_ls = [lines[pl.i]]
+        for h_i, h_text in pl.header_mods:
+            if h_i == pl.i:
+                continue
+            new_ls.append(h_text)
+            old_ls.append(lines[h_i])
+        counts = line_delta_counts(new_ls, old_ls)
+        if counts is None:
+            return None
+        return (d_lines,) + counts  # lines, goto, decl, placeholder
+
+    def plan23_delta(lines, pl, existing_decls):
+        seen = set()
+        ins_texts = []
+        for pos, key, text in pl.inserts:
+            if key[0] in ("reset", "breakcheck"):
+                if (pos, text) in seen:
+                    continue
+                seen.add((pos, text))
+            ins_texts.append(text)
+        decl_new = 1 if (pl.flag and pl.flag not in existing_decls) else 0
+        d_lines = len(ins_texts) + decl_new
+        new_ls = list(ins_texts)
+        old_ls = []
+        for i, repl in pl.replacements.items():
+            d_lines += len(repl) - 1
+            new_ls.extend(repl)
+            old_ls.append(lines[i])
+        for h_i, h_text in pl.header_mods:
+            if h_i in pl.replacements:
+                continue
+            new_ls.append(h_text)
+            old_ls.append(lines[h_i])
+        if decl_new:
+            new_ls.append("    int %s = 0;" % pl.flag)
+        counts = line_delta_counts(new_ls, old_ls)
+        if counts is None:
+            return None
+        return (d_lines,) + counts
+
+    def fast_incremental(lines, stats=None, lines_per_goto=4.0,
+                         decl_per_goto=0.25, max_steps=None,
+                         deadline_s=None, allow_flag=True):
+        if stats is None:
+            stats = collections.Counter()
+        orig = list(lines)
+        if max_steps is None:
+            max_steps = g26._default_max_steps(len(orig))
+        if deadline_s is None and len(orig) > 500:
+            deadline_s = min(8.0, max(0.5, 0.35 + 0.0005 * len(orig)))
+            stats["r27_deadline_default"] += 1
+        t0 = time.process_time()
+        metrics = g25.metrics
+        m0 = metrics(orig)
+        cur = list(orig)
+        m_cur = m0
+        accepted = 0
+
+        def budget_ok_delta(d_lines, d_goto, d_decl, d_ph):
+            red = m0["goto"] - (m_cur["goto"] + d_goto)
+            if red <= 0:
+                return False
+            return ((m_cur["lines"] + d_lines) - m0["lines"]
+                    <= lines_per_goto * red
+                    and (m_cur["flag_decl"] + d_decl) - m0["flag_decl"]
+                    <= decl_per_goto * red
+                    and (m_cur["flag_placeholder"] + d_ph)
+                    <= m0["flag_placeholder"])
+
+        def budget_ok_trial(trial):
+            mt = metrics(trial)
+            red = m0["goto"] - mt["goto"]
+            if red <= 0:
+                return False
+            return (mt["lines"] - m0["lines"] <= lines_per_goto * red
+                    and mt["flag_decl"] - m0["flag_decl"]
+                    <= decl_per_goto * red
+                    and mt["flag_placeholder"] <= m0["flag_placeholder"])
+
+        def remaining():
+            if deadline_s is None:
+                return None
+            return deadline_s - (time.process_time() - t0)
+
+        if m0["goto"] == 0:
+            tst = collections.Counter()
+            trial = g26.r26_simplify_fast(cur, tst)
+            mt = metrics(trial)
+            if (mt["lines"] <= m0["lines"]
+                    and mt["flag_decl"] <= m0["flag_decl"]):
+                stats.update(tst)
+                return trial
+            return orig
+
+        # --- 各 pass 步進函式（回傳 trial 或 cur 本身表無進展）---
+        def has_backward(ls):
+            labels = {}
+            for i, l in enumerate(ls):
+                if ":" in l:
+                    mm = label_re.match(l)
+                    if mm and mm.group(1) not in labels:
+                        labels[mm.group(1)] = i
+            for i, l in enumerate(ls):
+                if "goto " in l:
+                    for tgt in goto_ref_re.findall(l):
+                        j = labels.get(tgt)
+                        if j is not None and i > j:
+                            return True
+            return False
+
+        def step_backward(c, s):
+            if not has_backward(c):
+                stats["r27_backward_prescreen_skip"] += 1
+                return list(c)
+            rem = remaining()
+            return g26.r26_backward_pass(
+                c, s, max_lines_per_goto=max(lines_per_goto, 1.0),
+                max_groups=8,
+                deadline_s=max(0.05, rem) if rem is not None else None)
+
+        def step_true24(c, s):
+            return g24.r24_goto_pass(c, s, allow_flag=False,
+                                     max_dup=24, max_rounds=1)
+
+        def step_flag23(c, s):
+            p = g22.Parsed(c)
+            cand_stats = collections.Counter()
+            plans = g23._candidates(p, c, cand_stats,
+                                    allow_flag=True, max_dup=24)
+            if not plans:
+                return list(c)
+
+            def cost(pl):
+                return (len(pl.inserts)
+                        + sum(len(v) for v in pl.replacements.values()))
+
+            existing = decl_names(c)
+            cur_info = (g22._cheap_metrics(p), g22.unique_sets(c))
+            for pl in sorted(plans, key=cost):
+                delta = plan23_delta(c, pl, existing)
+                if delta is not None and not budget_ok_delta(*delta):
+                    stats["r27_prescreen_reject_flag23"] += 1
+                    s["reject_plan_budget_" + pl.kind] += 1
+                    continue
+                trial = g23._apply(c, [pl])
+                if trial == c:
+                    continue
+                if budget_ok_trial(trial) and g26._plan_step_guard(
+                        c, trial, cur_info):
+                    s["applied_" + pl.kind] += pl.converted
+                    s["plans_" + pl.kind] += 1
+                    if pl.flag:
+                        s["flags_declared"] += 1
+                    return trial
+                s["reject_plan_budget_" + pl.kind] += 1
+            return list(c)
+
+        def flag22_plans(c):
+            p = g22.Parsed(c)
+            cand_stats = collections.Counter()
+            plans = []
+            for i, line in enumerate(c):
+                if "goto" not in line:
+                    continue
+                mm = g22.GOTO_LINE_RE.match(p.stripped[i])
+                if not mm:
+                    continue
+                cond, target = mm.group(2), mm.group(3)
+                mo = g22.GOTO_LINE_RE.match(line)
+                if mo:
+                    cond = mo.group(2)
+                pl = g22._plan_forward(p, i, cond, target, cand_stats,
+                                       max_region=2000, max_wraps=None,
+                                       allow_jump_into=True)
+                if pl is not None:
+                    plans.append(pl)
+            return p, plans
+
+        def step_flag22(c, s):
+            p, plans = flag22_plans(c)
+            if not plans:
+                return list(c)
+
+            def cost(pl):
+                return len(pl.inserts) + len(pl.replacement or [])
+
+            plans.sort(key=lambda q: (cost(q), q.region))
+            existing = decl_names(c)
+            cur_info = (g22._cheap_metrics(p), g22.unique_sets(c))
+            # batch：不衝突＋累計預算（delta exact）一次套用
+            batch, seen_segments = [], set()
+            agg = [0, 0, 0, 0]
+            for pl in plans:
+                if len(batch) >= 12:
+                    break
+                delta = plan22_delta(c, pl, existing)
+                if delta is None:
+                    continue
+                if any(g22._plans_conflict(pl, q) for q in batch):
+                    continue
+                trial_agg = [agg[k] + delta[k] for k in range(4)]
+                # batch 中同 flag decl 只算一次
+                if pl.flag and any(q.flag == pl.flag for q in batch) \
+                        and pl.flag not in existing:
+                    trial_agg[0] -= 1
+                    trial_agg[2] -= 1
+                if not budget_ok_delta(*trial_agg):
+                    continue
+                batch.append(pl)
+                agg = trial_agg
+            if len(batch) >= 2:
+                # 不做 segment 去重：實測去重後 guard unique/orphan
+                # 失敗（JAZZ sub_2958）；重複 segment insert 由
+                # _apply_plans reset/breakcheck 去重與 guard 把關。
+                kept_batch = batch
+                trial = g22._apply_plans(c, kept_batch)
+                if trial != c and budget_ok_trial(trial) \
+                        and g26._plan_step_guard(c, trial, cur_info):
+                    for pl in kept_batch:
+                        s["applied_" + pl.kind] += 1
+                        if pl.flag:
+                            s["flags_declared"] += 1
+                    stats["r27_flag22_batch"] += 1
+                    stats["r27_flag22_batch_plans"] += len(kept_batch)
+                    return trial
+                stats["r27_flag22_batch_reverted"] += 1
+                # batch 失敗：plan inserts 已被 segment 去重修改，
+                # 重新生成 plans 走單 plan 路徑（保底原版）
+                p, plans = flag22_plans(c)
+                plans.sort(key=lambda q: (cost(q), q.region))
+                existing = decl_names(c)
+                cur_info = (g22._cheap_metrics(p), g22.unique_sets(c))
+            # 單 plan 路徑（預算預篩＋原 guard）
+            for pl in plans:
+                delta = plan22_delta(c, pl, existing)
+                if delta is not None and not budget_ok_delta(*delta):
+                    stats["r27_prescreen_reject_flag22"] += 1
+                    s["reject_plan_budget_" + pl.kind] += 1
+                    continue
+                trial = g22._apply_plans(c, [pl])
+                if trial == c:
+                    continue
+                if budget_ok_trial(trial) and g26._plan_step_guard(
+                        c, trial, cur_info):
+                    s["applied_" + pl.kind] += 1
+                    if pl.flag:
+                        s["flags_declared"] += 1
+                    return trial
+                s["reject_plan_budget_" + pl.kind] += 1
+            return list(c)
+
+        passes = [("backward", step_backward), ("true24", step_true24)]
+        if allow_flag:
+            passes += [("flag23", step_flag23), ("flag22", step_flag22)]
+        exhausted = set()
+        accepts_since_retry = 0
+        for _step in range(max_steps):
+            if deadline_s is not None and remaining() <= 0:
+                stats["inc_deadline_hit"] += 1
+                break
+            progressed = False
+            for name, fn in passes:
+                if name in exhausted:
+                    continue
+                if deadline_s is not None and remaining() <= 0:
+                    stats["inc_deadline_hit"] += 1
+                    break
+                tst = collections.Counter()
+                trial = fn(cur, tst)
+                if trial == cur:
+                    exhausted.add(name)
+                    stats["inc_exhausted_" + name] += 1
+                    continue
+                if budget_ok_trial(trial):
+                    cur = trial
+                    m_cur = metrics(cur)
+                    stats.update(tst)
+                    stats["inc_accept_" + name] += 1
+                    accepted += 1
+                    accepts_since_retry += 1
+                    progressed = True
+                    # exhausted 節流：每 8 次接受才重試已耗盡 pass
+                    if accepts_since_retry >= 8 and exhausted:
+                        exhausted.clear()
+                        accepts_since_retry = 0
+                        stats["r27_exhausted_retry"] += 1
+                    break
+                exhausted.add(name)
+                stats["inc_reject_budget_" + name] += 1
+            if not progressed:
+                # 收尾前最後重試一次 exhausted（若期間有接受）
+                if exhausted and accepts_since_retry > 0 \
+                        and (deadline_s is None or remaining() > 0):
+                    exhausted.clear()
+                    accepts_since_retry = 0
+                    stats["r27_exhausted_final_retry"] += 1
+                    continue
+                break
+        # simplify 收尾（同原版）
+        tst = collections.Counter()
+        trial = g26.r26_simplify_fast(cur, tst)
+        mc, mt = metrics(cur), metrics(trial)
+        if (mt["goto"] <= mc["goto"] and mt["lines"] <= mc["lines"]
+                and mt["flag_decl"] <= mc["flag_decl"]
+                and mt["flag_placeholder"] <= mc["flag_placeholder"]):
+            cur = trial
+            stats.update(tst)
+        if cur == orig:
+            return orig
+        au = g22.audit(orig, cur)
+        mt = metrics(cur)
+        if not (au["goto_after"] <= au["goto_before"]
+                and not au["callee_lost"] and not au["string_lost"]
+                and not au["case_lost"]
+                and au["orphan_after"] <= au["orphan_before"]
+                and au["missing_after"] <= au["missing_before"]
+                and au["brace_balance_after"]
+                == au["brace_balance_before"]
+                and mt["flag_placeholder"] <= m0["flag_placeholder"]
+                and mt["empty_if"] <= m0["empty_if"]):
+            stats["guard_reverted_func"] += 1
+            return orig
+        stats["inc_accepted_steps"] += accepted
+        return cur
+
+    return fast_incremental
+
+
+# ------------------------------------------------------------------
+# install
+# ------------------------------------------------------------------
+def install(m):
+    """monkeypatch 主程式模組 m（已 exec 的 win16_decompiler）。
+    回傳 STATS Counter（量測用）。重複 install 為 no-op。"""
+    global _INSTALLED
+    if _INSTALLED:
+        return STATS
+    g22 = m._r22_load()["goto"]
+    g23 = m._r23_load()["goto"]
+    g24 = m._r24_load()["goto"]
+    g25 = m._r25_load()["goto"]
+    g26 = m._r26_load()["goto"]
+    mods = []
+    for mod in (g22, g23, g24, g25, g26,
+                getattr(g23, "goto22", None),
+                getattr(g24, "goto22", None),
+                getattr(g25, "goto22", None),
+                getattr(g26, "goto22", None),
+                getattr(g26, "goto23", None),
+                getattr(g26, "goto24", None),
+                getattr(g26, "goto25", None)):
+        if mod is not None and all(mod is not x for x in mods):
+            mods.append(mod)
+    _install_caches(m, g22, g25, mods)
+    # memo 只留實測有命中者：JAZZ 子集 r25_simplify_pass 命中
+    # 113 次，其餘 pass 命中 0（key 開銷純浪費），移除。
+    _install_pass_memo(m, [(g25, "r25_simplify_pass")])
+    g26.r26_cleanup_incremental = _make_fast_incremental(
+        g22, g23, g24, g25, g26)
+    _INSTALLED = True
+    return STATS
+'''
+
+_R27_SRC_GOTO = r'''#!/usr/bin/env python3
+"""Win16 反編譯器第二十七輪 B 路原型：backward 非 T1 真結構化。
+
+只做原型與量化，不改主程式 work/win16_decompiler.py，不上 GitHub。
+樣本只靜態分析、絕不執行；無樣本專用模板；不新增 flag 物化；
+淨 goto 減少才套用；單步＋整函式 guard（goto 嚴格減少、唯一
+callee/字串/case 真遺失 0、orphan/missing 不增、brace 平衡不變）。
+
+背景：r25 分類 backward 非 T1 形狀 445 群（標籤 stack 不是 goto
+stack 前綴，或 crossed 含 loop/do，B1 loop_wrap_bc_goto 不適用）。
+r26 最終輸出同口徑重算為 477 群／777 goto（goto 總數 1,848→1,747，
+但 cleanup flag 包裹等形狀使非 T1 池變大，來源未逐一追溯、明標）。
+輸入為 r26 ours_out/*.funcs.json 最終輸出，管線中段形狀不同，
+文字層收益為 proxy 明標（同 r24–r26 口徑）。
+
+招式（真結構化，不新增旗標）：
+  1. tail_dup_loop：backward jump-into（entered 非空），標籤後至
+     innermost entered frame 結尾的尾段 S 小（<=max_dup 有意義行）
+     且乾淨時，只複製 S、不複製 entered stmt 結尾至 goto 的 X 段；
+     以 while(1) 包裹 [entered stmt 結尾, break_pos)，goto 站改
+     `if (cond) { S 複本; continue; }`（continue 落回 X 起點，
+     等價原 goto 經 S 落到 X 起點）。與 r23/r24 head_dup_loop
+     （複製 S+X 整段進 do-while、<=24 行）差別：X 不複製、只包裹，
+     故 S 小而 X 大的形狀也可做；代價是 X 區 break/continue 被新
+     迴圈捕獲者整群拒絕（不轉 goto，淨減少口徑保守）。
+     S 內 break 目標為 outermost entered frame 者複本改 continue
+     （原 break 落 X 起點＝新迴圈頭）。同標籤多站同 entered[0]
+     者一併包裹、S 逐站複製，淨減少＝站數。護欄：S fallthrough
+     須直達 entered stmt 結尾後（外層 entered 尾段 R 為空）；
+     entered 含 loop/do 時 S 須以無條件 return 或 break
+     entered[0] 結尾，否則原 fallthrough 會迭代 entered 迴圈、
+     複本只跑一次不等價，拒絕。
+  2. tail_dup_exit：entered stmt 延伸到 goto 之下（goto 在 sibling
+     分支等），goto 後 fallthrough 無有意義行直達 entered stmt
+     結尾後時，goto 站就地複製 S（`if (cond) { S }`），fallthrough
+     與原經 S 後落點相同。不包裹、無 bc 捕獲問題。
+  3. adup_continue：標籤在 while 迴圈之前、goto 在該 while 內且
+     為 innermost loop，標籤至迴圈頭的 A 段小且乾淨時，goto 改
+     `if (cond) { A 複本; continue; }`（continue 重查 while cond，
+     等價原 goto 經 A 落到迴圈頭）。A 空時退化為純 continue
+     （restart 形狀，r26 實測分母 0、僅合成案例）。
+  4. transparent_wrap：entered frames 全為重入透明（block／do／
+     if(1)／while(1)／for(;;)）且標籤為 entered 鏈首個有意義行時，
+     while(1) 包裹 [outermost entered 開頭, break_pos)，goto 改
+     continue（重入 entered 鏈直達標籤，header 無副作用）。
+     區內 bc 捕獲者拒絕（同 tail_dup_loop 保守口徑）。
+
+評估後不做（明標）：cond-oracle backward（entered if(C) 標籤首行
+且 goto cond 與 C 文字相同，r26 分母 4 goto，複雜度不划算）；
+label-first-in-while(1) continue 轉換（分母 0）；break-tail
+（goto 在內層迴圈、標籤為外層 while restart 點且內層 stmt 在
+外層尾端，分母 7）；S 內 bc 轉 goto 擴充（淨減少須多站才正，
+本原型保守拒絕）；entered switch/loop 深巢狀 S 大者仍需 flag
+oracle 或 CFG 層重排。
+"""
+import bisect
+import collections
+import os
+import re
+import sys
+import time
+
+goto22 = _GOTO22
+goto24 = _GOTO24
+
+Parsed = goto22.Parsed
+audit = goto22.audit
+
+TRUE_KINDS = ("tail_dup_loop", "tail_dup_exit", "adup_continue",
+               "transparent_wrap")
+
+
+# ------------------------------------------------------------------
+# 共用小工具
+# ------------------------------------------------------------------
+def _meaningful_idx(p, lo, hi):
+    return [k for k in range(lo, hi)
+            if p.lines[k].strip()
+            and not p.lines[k].strip().startswith("/*")
+            and not goto22.LABEL_RE.match(p.lines[k])]
+
+
+def _meaningful_over(p, lo, hi, cap):
+    """[lo,hi) 有意義行數是否 > cap（早停，避免大 segment
+    全掃描）。"""
+    n = 0
+    for k in range(lo, hi):
+        t = p.lines[k].strip()
+        if t and not t.startswith("/*") \
+                and not goto22.LABEL_RE.match(p.lines[k]):
+            n += 1
+            if n > cap:
+                return True
+    return False
+
+
+def _bc_target(p, i, kind):
+    kinds = ("loop", "do", "switch") if kind == "break" \
+        else ("loop", "do")
+    tgt = [f for f in p.stack_of(i) if p.frame(f).kind in kinds]
+    return tgt[-1] if tgt else None
+
+
+def _bc_events(p):
+    """(i, kind, target_fid) 清單（Parsed 上快取）。"""
+    cache = getattr(p, "_r27_bc", None)
+    if cache is None:
+        cache = []
+        for i, s in enumerate(p.stripped):
+            if "break;" in s or "continue;" in s:
+                for kind in goto22.BC_RE.findall(s):
+                    cache.append((i, kind, _bc_target(p, i, kind)))
+        p._r27_bc = cache
+    return cache
+
+
+def _case_events(p):
+    cache = getattr(p, "_r27_case", None)
+    if cache is None:
+        cache = []
+        for i, s in enumerate(p.stripped):
+            if ("case" in s or "default" in s) \
+                    and goto22.CASE_RE.match(s):
+                sw = [f for f in p.stack_of(i)
+                      if p.frame(f).kind == "switch"]
+                cache.append((i, sw[-1] if sw else None))
+        p._r27_case = cache
+    return cache
+
+
+def _seg_check(p, lines, seg_idx, label_depth, entered0_fid,
+               allow_break_entered0, stats, why):
+    """複製 segment 乾淨檢查。回傳 break 改 continue 的行集合，
+    不合格回傳 None。seg 內 goto/標籤/case（巢狀 switch 外）/
+    else 跨界/bc 目標在 seg 外（break->entered0 且允許者除外）
+    皆拒絕。"""
+    seg_set = set(seg_idx)
+    convert = set()
+    depth = 0
+    for k in seg_idx:
+        s = p.stripped[k]
+        if goto22.GOTO_ANY_RE.search(s):
+            stats["reject_%s_seg_goto" % why] += 1
+            return None
+        if goto22.LABEL_RE.match(lines[k]):
+            stats["reject_%s_seg_label" % why] += 1
+            return None
+        if goto22.CASE_RE.match(s):
+            sw = [f for f in p.stack_of(k)
+                  if p.frame(f).kind == "switch"]
+            if not sw or p.frame(sw[-1]).open_i not in seg_set:
+                stats["reject_%s_seg_case" % why] += 1
+                return None
+        if re.match(r"\s*(?:\}\s*)?else\b", s) \
+                and p.depth_at[k] <= label_depth:
+            stats["reject_%s_seg_else" % why] += 1
+            return None
+        if p.depth_at[k] < label_depth:
+            stats["reject_%s_seg_depth" % why] += 1
+            return None
+        depth += s.count("{") - s.count("}")
+        if depth < 0:
+            stats["reject_%s_seg_brace" % why] += 1
+            return None
+        for kind in goto22.BC_RE.findall(s):
+            tgt = _bc_target(p, k, kind)
+            if tgt is not None and p.frame(tgt).open_i in seg_set:
+                continue
+            if allow_break_entered0 and kind == "break" \
+                    and tgt == entered0_fid:
+                # 複本改 continue；行形狀須乾淨（單一 bc、無字串/
+                # 註解/goto），否則拒絕不硬改
+                if '"' in lines[k] or "/*" in lines[k] \
+                        or len(goto22.BC_RE.findall(s)) != 1:
+                    stats["reject_%s_seg_bc_shape" % why] += 1
+                    return None
+                convert.add(k)
+                continue
+            stats["reject_%s_seg_bc" % why] += 1
+            return None
+    if depth != 0:
+        stats["reject_%s_seg_brace" % why] += 1
+        return None
+    return convert
+
+
+def _decl_events(p):
+    cache = getattr(p, "_r27_decl", None)
+    if cache is None:
+        cache = [(i, name) for i, name in
+                 enumerate(goto24._decl_by_line(p)) if name]
+        p._r27_decl = cache
+    return cache
+
+
+def _decl_names_between(p, lo, hi):
+    ev = _decl_events(p)
+    a = bisect.bisect_left(ev, (lo,))
+    b = bisect.bisect_left(ev, (hi,))
+    return [name for _i, name in ev[a:b]]
+
+
+def _decl_check(p, seg_idx, seg_end, outside_lo, outside_hi,
+                stats, why):
+    """宣告 scope：seg 宣告在 seg 後被使用、或 seg 使用 outside
+    區間宣告的變數（複本位置 scope/初始化順序不同）-> 拒絕。"""
+    if not seg_idx:
+        return True
+    last = goto24._last_use(p)
+    seg_decls = set(_decl_names_between(p, seg_idx[0], seg_end))
+    for name in seg_decls:
+        if last.get(name, -1) >= seg_end:
+            stats["reject_%s_decl_scope" % why] += 1
+            return False
+    outside = set(_decl_names_between(
+        p, outside_lo, outside_hi)) - seg_decls
+    if outside:
+        words = set()
+        for k in seg_idx:
+            words.update(re.findall(r"[A-Za-z_]\w*",
+                                    p.stripped[k]))
+        if outside & words:
+            stats["reject_%s_outside_decl" % why] += 1
+            return False
+    return True
+
+
+def _copy_seg(p, lines, seg_idx, indent, extra, convert):
+    """複製 segment 行（去空白行、相對縮排保留、break 改
+    continue 的行在此改寫）。"""
+    body = []
+    for k in seg_idx:
+        if not lines[k].strip():
+            continue
+        text = lines[k].rstrip()
+        if k in convert:
+            text = re.sub(r"\bbreak;", "continue;", text, count=1)
+        body.append(text)
+    if not body:
+        return []
+    cut = min(len(re.match(r"\s*", b).group(0)) for b in body)
+    return [indent + extra + b[cut:] for b in body]
+
+
+def _tail_chain_ok(p, lines, entered, stats, why):
+    """S fallthrough 須直達 entered[0] stmt 結尾後：逐層 entered
+    frame 退出後至外層 entered close 之間只能有 close／空 else／
+    標籤／註解（外層尾段 R 為空）；entered if 的 else 分支是
+    S fallthrough 跳過的替代分支、不在此檢查。S 以無條件
+    return／break entered[0] 結尾時 fallthrough 不可達，
+    呼叫端另行放行。"""
+    for k in range(1, len(entered)):
+        lo = p.stmt_end_i(entered[k]) + 1
+        hi = entered[k - 1].close_i
+        if lo is None or hi is None or hi - lo > 200:
+            stats["reject_%s_tail_chain" % why] += 1
+            return False
+        for t in range(lo, hi):
+            txt = p.stripped[t].strip()
+            if not txt or txt.startswith("/*") \
+                    or goto22.LABEL_RE.match(lines[t]) \
+                    or re.match(r"\}\s*(else\s*(\{\s*)?)?$",
+                                txt) \
+                    or re.match(r"else\s*\{\s*$", txt):
+                continue
+            stats["reject_%s_tail_chain" % why] += 1
+            return False
+    return True
+
+
+def _seg_terminator(p, seg_idx, entered, label_depth):
+    """S 以無條件（標籤深度）return 或 break entered[0] 結尾。"""
+    meaningful = [k for k in seg_idx
+                  if p.lines[k].strip()
+                  and not p.lines[k].strip().startswith("/*")]
+    if not meaningful:
+        return False
+    k = meaningful[-1]
+    s = p.stripped[k].strip()
+    if p.depth_at[k] != label_depth:
+        return False
+    return bool(re.match(r"return\b.*;\s*$", s)) or (
+        s == "break;"
+        and _bc_target(p, k, "break") == entered[0].fid)
+
+
+def _entered_loop_exit_ok(p, seg_idx, entered, label_depth,
+                          stats, why):
+    """entered 含 loop/do 時，S fallthrough 原本會迭代該迴圈，
+    複本只跑一次不等價；僅 S 以無條件（標籤深度）return 或
+    break entered[0] 結尾時 fallthrough 不可達、才等價。"""
+    if not any(f.kind in ("loop", "do") for f in entered):
+        return True
+    if _seg_terminator(p, seg_idx, entered, label_depth):
+        return True
+    stats["reject_%s_entered_loop_iter" % why] += 1
+    return False
+
+
+def _label_removal_ok(p, j):
+    """移除標籤不可暴露 empty-if（標籤為 if/while/for 本體唯一
+    有意義行時保留標籤，行數代價 1、empty-if 口徑不退步）。"""
+    prev = next((p.stripped[k].strip()
+                 for k in range(j - 1, -1, -1)
+                 if p.lines[k].strip()
+                 and not p.lines[k].strip().startswith("/*")), "")
+    nxt = next((p.stripped[k].strip()
+                for k in range(j + 1, len(p.lines))
+                if p.lines[k].strip()
+                and not p.lines[k].strip().startswith("/*")), "")
+    if nxt == "}" and re.match(
+            r"(?:\}\s*)?(?:else\s+)?(?:if|while|for)\s*\(",
+            prev) and prev.endswith("{"):
+        return False
+    return True
+
+
+def _insert_pos_ok(p, pos):
+    """包裹插入點不可切斷 if-else 鏈（else 行之前插入 while
+    會使 else 失去配對）。"""
+    if pos >= len(p.lines):
+        return True
+    s = p.stripped[pos].strip()
+    return not (re.match(r"\}\s*else\b", s)
+                or re.match(r"else\b", s))
+
+
+def _region_check(p, lo, hi, common, stats, why):
+    """while 包裹區 [lo,hi) 護欄：bc 捕獲（目標在 common 或
+    orphan）、case 歸屬 common switch、宣告 scope 外溢。"""
+    common_set = set(common)
+    ev = _bc_events(p)
+    for i, _kind, tgt in ev[bisect.bisect_left(ev, (lo,)):
+                            bisect.bisect_left(ev, (hi,))]:
+        if tgt is None or tgt in common_set:
+            stats["reject_%s_bc_capture" % why] += 1
+            return False
+    ev = _case_events(p)
+    for i, sw in ev[bisect.bisect_left(ev, (lo,)):
+                    bisect.bisect_left(ev, (hi,))]:
+        if sw is None or sw in common_set:
+            stats["reject_%s_case" % why] += 1
+            return False
+    last = goto24._last_use(p)
+    for name in _decl_names_between(p, lo, hi):
+        if last.get(name, -1) >= hi:
+            stats["reject_%s_decl_scope" % why] += 1
+            return False
+    return True
+
+
+def _assemble(lines, inserts, replacements, remove):
+    """inserts: [(pos, text)]（同 pos 保持加入序）；
+    replacements: {i: [lines]}；remove: set(i)。"""
+    by_pos = collections.defaultdict(list)
+    for pos, text in inserts:
+        by_pos[pos].append(text)
+    out = []
+    for idx in range(len(lines) + 1):
+        if idx in by_pos:
+            out.extend(by_pos[idx])
+        if idx >= len(lines):
+            break
+        if idx in remove:
+            continue
+        if idx in replacements:
+            out.extend(replacements[idx])
+        else:
+            out.append(lines[idx])
+    return out
+
+
+class _Plan:
+    """編輯規格：span 為衝突判定區間 [lo,hi)，同 target 或 span
+    重疊者不可同批套用。"""
+    __slots__ = ("kind", "net", "lines_delta", "converted",
+                 "target", "span", "inserts", "replacements",
+                 "remove")
+
+    def __init__(self, kind, net, lines_delta, converted, target,
+                 span, inserts, replacements, remove):
+        self.kind = kind
+        self.net = net
+        self.lines_delta = lines_delta
+        self.converted = converted
+        self.target = target
+        self.span = span
+        self.inserts = inserts
+        self.replacements = replacements
+        self.remove = remove
+
+
+def _site_replacement(p, lines, i, cond, target, kind, seg_idx,
+                      convert, tail_stmt):
+    """goto 站取代行：if (cond) { seg 複本; tail_stmt } 形狀。
+    seg 空且 tail_stmt 為 continue 時退化單行；seg 空且無 tail
+    （tail_dup_exit）保留 cond 副作用。"""
+    indent = p.indent_of(i)
+    body = _copy_seg(p, lines, seg_idx, indent, "    ", convert)
+    inner = body + (["%s    %s" % (indent, tail_stmt)]
+                    if tail_stmt else [])
+    if not inner:
+        if cond and not goto22.pure_cond(cond):
+            return ["%s(void)(%s);  /* r27 %s %s */"
+                    % (indent, cond, kind, target)]
+        return ["%s/* r27 %s %s */" % (indent, kind, target)]
+    if not body and tail_stmt == "continue;":
+        return ["%sif (%s) continue;" % (indent, cond)] if cond \
+            else ["%scontinue;" % indent]
+    head = ("%sif (%s) {  /* r27 %s %s */"
+            % (indent, cond, kind, target)) if cond else \
+        ("%s{  /* r27 %s %s */" % (indent, kind, target))
+    return [head] + inner + ["%s}" % indent]
+
+
+# ------------------------------------------------------------------
+# 招式 1/4：包裹型（tail_dup_loop / transparent_wrap）
+# ------------------------------------------------------------------
+def _is_transparent(p, fr):
+    if fr.kind in ("block", "do"):
+        return True
+    if fr.kind in ("if", "loop") \
+            and (fr.cond or "").strip() == "1":
+        # loop 須 while(1)，for(1;..) cond 文字不同、自然排除；
+        # for(;;) cond 為 ";;" 另判
+        return fr.kind == "if" or p.stripped[fr.open_i] \
+            .strip().startswith("while")
+    if fr.kind == "loop" and re.search(r"\bfor\s*\(",
+                                       p.stripped[fr.open_i]):
+        return (fr.cond or "").replace(" ", "") in (";;", ";")
+    return False
+
+
+def _wrap_plans(p, lines, target, j, sites, stats, max_dup,
+                max_lines_per_goto, kinds):
+    """sites: [(i, cond)] 同標籤 clean backward goto。
+    以 entered[0] 分 subgroup 產生 tail_dup_loop /
+    transparent_wrap plan。"""
+    plans = []
+    ls = p.stack_of(j)
+    # subgroup: entered0 fid -> [(i, cond, nc, crossed)]
+    subs = collections.defaultdict(list)
+    for i, cond in sites:
+        gs = p.stack_of(i)
+        nc = goto22._common_prefix(gs, ls)
+        if nc == len(ls):
+            continue            # 非 jump-into，B1 領地
+        crossed = [p.frame(f) for f in gs[nc:]]
+        if any(f.kind in ("loop", "do") for f in crossed):
+            stats["reject_wrap_crossed_loop"] += 1
+            continue
+        subs[ls[nc]].append((i, cond, nc, crossed))
+    for entered0_fid, group in subs.items():
+        nc = group[0][2]
+        common = ls[:nc]
+        entered = [p.frame(f) for f in ls[nc:]]
+        entered0 = entered[0]
+        break_pos = entered0.open_i
+        for i, _c, _n, crossed in group:
+            pos = p.stmt_end_i(crossed[0]) + 1 if crossed else i + 1
+            break_pos = max(break_pos, pos)
+        if break_pos >= len(lines) \
+                or p.stack_of(break_pos) != common:
+            stats["reject_wrap_break_pos"] += 1
+            continue
+        remove_label = p.incoming[target] == len(group) \
+            and _label_removal_ok(p, j)
+        # --- tail_dup_loop ---
+        if "tail_dup_loop" in kinds:
+            plan = _tail_dup_loop_plan(
+                p, lines, target, j, group, entered, common,
+                break_pos, remove_label, stats, max_dup,
+                max_lines_per_goto)
+            if plan is not None:
+                plans.append(plan)
+        # --- transparent_wrap ---
+        if "transparent_wrap" in kinds:
+            plan = _transparent_plan(
+                p, lines, target, j, group, entered, common,
+                break_pos, remove_label, stats, max_lines_per_goto)
+            if plan is not None:
+                plans.append(plan)
+    return plans
+
+
+def _tail_dup_loop_plan(p, lines, target, j, group, entered,
+                        common, break_pos, remove_label, stats,
+                        max_dup, max_lines_per_goto):
+    entered0 = entered[0]
+    region_lo = p.stmt_end_i(entered0) + 1
+    if region_lo > group[0][0]:
+        stats["reject_tdloop_region_below_goto"] += 1
+        return None
+    if any(i < region_lo for i, _c, _n, _x in group):
+        stats["reject_tdloop_site_in_entered"] += 1
+        return None
+    s_lo, s_hi = j + 1, entered[-1].close_i
+    if s_hi is None or s_hi <= j:
+        stats["reject_tdloop_seg_range"] += 1
+        return None
+    if s_hi - s_lo > 200 or _meaningful_over(p, s_lo, s_hi,
+                                             max_dup):
+        stats["reject_tdloop_seg_too_big"] += 1
+        return None
+    seg_idx = list(range(s_lo, s_hi))
+    if not _seg_terminator(p, seg_idx, entered,
+                           len(common) + len(entered)) \
+            and not _tail_chain_ok(p, lines, entered, stats,
+                                   "tdloop"):
+        return None
+    if not _entered_loop_exit_ok(p, seg_idx, entered,
+                                 len(common) + len(entered),
+                                 stats, "tdloop"):
+        return None
+    if not _insert_pos_ok(p, region_lo) \
+            or not _insert_pos_ok(p, break_pos):
+        stats["reject_tdloop_insert_pos"] += 1
+        return None
+    convert = _seg_check(p, lines, seg_idx, len(common) + len(entered),
+                         entered0.fid, True, stats, "tdloop")
+    if convert is None:
+        return None
+    for i, _c, _n, _x in group:
+        if not _decl_check(p, seg_idx, s_hi, entered0.open_i, i,
+                           stats, "tdloop"):
+            return None
+    if not _region_check(p, region_lo, break_pos, common, stats,
+                         "tdloop"):
+        return None
+    replacements = {}
+    lines_delta = 3 - (1 if remove_label else 0)
+    for i, cond, _n, _x in group:
+        repl = _site_replacement(p, lines, i, cond, target,
+                                 "tail-dup-loop", seg_idx, convert,
+                                 "continue;")
+        replacements[i] = repl
+        lines_delta += len(repl) - 1
+    net = len(group)
+    if lines_delta > max_lines_per_goto * net:
+        stats["reject_tdloop_lines_budget"] += 1
+        return None
+
+    indent = p.indent_of(region_lo) \
+        if region_lo < len(lines) else ""
+    inserts = [
+        (region_lo, "%swhile (1) {  /* r27 tail-dup-loop %s */"
+         % (indent, target)),
+        (break_pos, "%sbreak;" % (indent + "    ")),
+        (break_pos, "%s}" % indent),
+    ]
+    return _Plan("tail_dup_loop", net, lines_delta, net, target,
+                 (min(j, region_lo), break_pos), inserts,
+                 replacements, {j} if remove_label else set())
+
+
+def _transparent_plan(p, lines, target, j, group, entered, common,
+                      break_pos, remove_label, stats,
+                      max_lines_per_goto):
+    if not all(_is_transparent(p, f) for f in entered):
+        stats["reject_transp_header"] += 1
+        return None
+    headers = {f.open_i for f in entered}
+    pre = [k for k in _meaningful_idx(p, entered[0].open_i + 1, j)
+           if k not in headers]
+    if pre:
+        stats["reject_transp_prelabel"] += 1
+        return None
+    region_lo = entered[0].open_i
+    if any(i < region_lo for i, _c, _n, _x in group):
+        stats["reject_transp_site"] += 1
+        return None
+    if not _insert_pos_ok(p, region_lo) \
+            or not _insert_pos_ok(p, break_pos):
+        stats["reject_transp_insert_pos"] += 1
+        return None
+    if not _region_check(p, region_lo, break_pos, common, stats,
+                         "transp"):
+        return None
+    replacements = {}
+    lines_delta = 3 - (1 if remove_label else 0)
+    for i, cond, _n, _x in group:
+        indent = p.indent_of(i)
+        repl = ["%sif (%s) continue;" % (indent, cond)] if cond \
+            else ["%scontinue;" % indent]
+        replacements[i] = repl
+        lines_delta += len(repl) - 1
+    net = len(group)
+    if lines_delta > max_lines_per_goto * net:
+        stats["reject_transp_lines_budget"] += 1
+        return None
+
+    indent = p.indent_of(region_lo)
+    inserts = [
+        (region_lo,
+         "%swhile (1) {  /* r27 transparent-wrap %s */"
+         % (indent, target)),
+        (break_pos, "%sbreak;" % (indent + "    ")),
+        (break_pos, "%s}" % indent),
+    ]
+    return _Plan("transparent_wrap", net, lines_delta, net, target,
+                 (region_lo, break_pos), inserts, replacements,
+                 {j} if remove_label else set())
+
+
+# ------------------------------------------------------------------
+# 招式 2：tail_dup_exit（逐站）
+# ------------------------------------------------------------------
+def _tail_dup_exit_plan(p, lines, target, j, i, cond, stats,
+                        max_dup, max_lines_per_goto):
+    gs, ls = p.stack_of(i), p.stack_of(j)
+    nc = goto22._common_prefix(gs, ls)
+    if nc == len(ls):
+        return None
+    entered = [p.frame(f) for f in ls[nc:]]
+    entered0 = entered[0]
+    p_after = p.stmt_end_i(entered0) + 1
+    if p_after <= i:
+        stats["reject_tdexit_not_below"] += 1
+        return None
+    for k in range(i + 1, p_after):
+        s = p.stripped[k].strip()
+        if not s or s.startswith("/*") \
+                or goto22.LABEL_RE.match(lines[k]) \
+                or re.match(r"\}\s*(else\s*(\{\s*)?)?$", s) \
+                or re.match(r"else\s*\{\s*$", s):
+            continue
+        stats["reject_tdexit_not_tailpos"] += 1
+        return None
+    s_lo, s_hi = j + 1, entered[-1].close_i
+    if s_hi is None or s_hi <= j:
+        stats["reject_tdexit_seg_range"] += 1
+        return None
+    if s_hi - s_lo > 200 or _meaningful_over(p, s_lo, s_hi,
+                                             max_dup):
+        stats["reject_tdexit_seg_too_big"] += 1
+        return None
+    seg_idx = list(range(s_lo, s_hi))
+    if not _seg_terminator(p, seg_idx, entered, len(ls)) \
+            and not _tail_chain_ok(p, lines, entered, stats,
+                                   "tdexit"):
+        return None
+    if not _entered_loop_exit_ok(p, seg_idx, entered, len(ls),
+                                 stats, "tdexit"):
+        return None
+    convert = _seg_check(p, lines, seg_idx, len(ls), entered0.fid,
+                         False, stats, "tdexit")
+    if convert is None:
+        return None
+    if not _decl_check(p, seg_idx, s_hi, entered0.open_i, i,
+                       stats, "tdexit"):
+        return None
+    repl = _site_replacement(p, lines, i, cond, target,
+                             "tail-dup-exit", seg_idx, convert, None)
+    remove_label = p.incoming[target] == 1 \
+        and _label_removal_ok(p, j)
+    lines_delta = len(repl) - 1 - (1 if remove_label else 0)
+    if lines_delta > max_lines_per_goto:
+        stats["reject_tdexit_lines_budget"] += 1
+        return None
+
+    return _Plan("tail_dup_exit", 1, lines_delta, 1, target,
+                 (j, i + 1), [], {i: repl},
+                 {j} if remove_label else set())
+
+
+# ------------------------------------------------------------------
+# 招式 3：adup_continue（逐站）
+# ------------------------------------------------------------------
+def _adup_plan(p, lines, target, j, i, cond, stats, max_dup,
+               max_lines_per_goto):
+    gs, ls = p.stack_of(i), p.stack_of(j)
+    if gs[:len(ls)] != ls:
+        return None
+    crossed = [p.frame(f) for f in gs[len(ls):]]
+    innermost = [f for f in crossed if f.kind in ("loop", "do")]
+    if not innermost:
+        return None
+    w = innermost[-1]
+    if w.kind != "loop" or not p.stripped[w.open_i].strip() \
+            .startswith("while") or w.open_i <= j:
+        stats["reject_adup_not_while"] += 1
+        return None
+    if w.open_i - j > 200 or _meaningful_over(p, j + 1,
+                                              w.open_i, max_dup):
+        stats["reject_adup_seg_too_big"] += 1
+        return None
+    seg_idx = list(range(j + 1, w.open_i))
+    # A 段 bc 一律拒絕（複本在迴圈內 bc 目標改變）
+    if any(goto22.BC_RE.search(p.stripped[k]) for k in seg_idx):
+        stats["reject_adup_seg_bc"] += 1
+        return None
+    convert = _seg_check(p, lines, seg_idx, len(ls), None, False,
+                         stats, "adup")
+    if convert is None:
+        return None
+    if not _decl_check(p, seg_idx, w.open_i, j + 1, i, stats,
+                       "adup"):
+        return None
+    repl = _site_replacement(p, lines, i, cond, target,
+                             "adup-continue", seg_idx, convert,
+                             "continue;")
+    remove_label = p.incoming[target] == 1 \
+        and _label_removal_ok(p, j)
+    lines_delta = len(repl) - 1 - (1 if remove_label else 0)
+    if lines_delta > max_lines_per_goto:
+        stats["reject_adup_lines_budget"] += 1
+        return None
+
+    return _Plan("adup_continue", 1, lines_delta, 1, target,
+                 (j, i + 1), [], {i: repl},
+                 {j} if remove_label else set())
+
+
+# ------------------------------------------------------------------
+# 入口
+# ------------------------------------------------------------------
+def r27_backward_pass(lines, stats=None, max_dup=12,
+                      max_lines_per_goto=8.0, max_plans=64,
+                      deadline_s=None, kinds=TRUE_KINDS):
+    """backward 非 T1 真結構化。純 lines->lines；整函式 guard
+    不過還原原 lines。stats 鍵 applied_<kind>（轉換 goto 數，
+    全為真結構化、淨減少＝applied 合計，bc_to_goto 恆 0）、
+    plans_<kind>、reject_*（僅最終無 plan 輪計入，殘餘口徑）、
+    guard_reverted_func。"""
+    if stats is None:
+        stats = collections.Counter()
+    orig = list(lines)
+    if not any("goto " in l for l in orig):
+        return orig
+    t0 = time.process_time()
+    cur = list(orig)
+    applied_any = False
+    for _ in range(max_plans):
+        if deadline_s is not None \
+                and time.process_time() - t0 > deadline_s:
+            stats["r27_deadline_hit"] += 1
+            break
+        p = Parsed(cur)
+        groups = collections.defaultdict(list)
+        for i, line in enumerate(cur):
+            if "goto" not in line:
+                continue
+            m = goto22.GOTO_LINE_RE.match(p.stripped[i].rstrip())
+            if not m:
+                continue
+            target = m.group(3)
+            j = p.labels.get(target)
+            if j is None or i <= j:
+                continue
+            mo = goto22.GOTO_LINE_RE.match(line)
+            cond = mo.group(2) if mo else m.group(2)
+            groups[target].append((i, cond))
+        round_stats = collections.Counter()
+        plans = []
+        for target, sites in groups.items():
+            j = p.labels[target]
+            ls = p.stack_of(j)
+            # 非 T1 群才處理（全 T1 形狀留給 B1）
+            def _is_t1(site):
+                gs = p.stack_of(site[0])
+                return gs[:len(ls)] == ls and not any(
+                    p.frame(f).kind in ("loop", "do")
+                    for f in gs[len(ls):])
+            if all(_is_t1(s) for s in sites):
+                continue
+            if "tail_dup_loop" in kinds \
+                    or "transparent_wrap" in kinds:
+                plans.extend(_wrap_plans(
+                    p, cur, target, j, sites, round_stats, max_dup,
+                    max_lines_per_goto, kinds))
+            for i, cond in sites:
+                if "tail_dup_exit" in kinds:
+                    plan = _tail_dup_exit_plan(
+                        p, cur, target, j, i, cond, round_stats,
+                        max_dup, max_lines_per_goto)
+                    if plan is not None:
+                        plans.append(plan)
+                if "adup_continue" in kinds:
+                    plan = _adup_plan(
+                        p, cur, target, j, i, cond, round_stats,
+                        max_dup, max_lines_per_goto)
+                    if plan is not None:
+                        plans.append(plan)
+        if not plans:
+            for k, v in round_stats.items():
+                stats[k] += v
+            break
+        # 批次套用不衝突 plan（同 target 或 span 重疊者留待
+        # 下一輪重解析），避免大函式逐 plan 重解析的 CPU。
+        plans.sort(key=lambda pl: (pl.net, -pl.lines_delta),
+                   reverse=True)
+        selected = []
+        for pl in plans:
+            if any(pl.target == q.target
+                   or (pl.span[0] < q.span[1]
+                       and q.span[0] < pl.span[1])
+                   for q in selected):
+                continue
+            selected.append(pl)
+
+        def _apply_batch(batch):
+            inserts, replacements, remove = [], {}, set()
+            for pl in sorted(batch, key=lambda q: q.span[0]):
+                inserts.extend(pl.inserts)
+                replacements.update(pl.replacements)
+                remove.update(pl.remove)
+            return _assemble(cur, inserts, replacements, remove)
+
+        def _guard_ok(new):
+            au = audit(cur, new)
+            return (au["goto_after"] < au["goto_before"]
+                    and au["orphan_after"] <= au["orphan_before"]
+                    and au["missing_after"] <= au["missing_before"]
+                    and au["brace_balance_after"]
+                    == au["brace_balance_before"]
+                    and not au["callee_lost"]
+                    and not au["string_lost"]
+                    and not au["case_lost"])
+
+        new = _apply_batch(selected)
+        if not _guard_ok(new):
+            # 整批不過退回單一最佳 plan，再不過停止（保守）
+            selected = selected[:1]
+            new = _apply_batch(selected)
+            if not _guard_ok(new):
+                stats["reject_r27_guard"] += 1
+                break
+            stats["batch_guard_fallback"] += 1
+        for pl in selected:
+            stats["applied_" + pl.kind] += pl.converted
+            stats["plans_" + pl.kind] += 1
+        cur = new
+        applied_any = True
+    if applied_any:
+        au = audit(orig, cur)
+        if not goto22.audit_ok(au):
+            stats["guard_reverted_func"] += 1
+            return orig
+    return cur
+'''
+
+_R27_SRC_QUEUE = r'''#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Win16 反編譯器第二十七輪原型 D：switch/型別/邊界/missing 佇列。
+
+只讀 reports/round26/ours_out/*.funcs.json＋ours.json 偽 C 文本與
+samples 原始位元組（靜態分析、絕不執行樣本），不改主程式
+work/win16_decompiler.py、不打包、不上 GitHub。推定一律明標；
+分母一律明示；降級呈現（switch 口徑/邊界 alias）與正確性修正
+（型別強證據/missing 分級標註）分開計。
+
+四項：
+1. switch 推定鏈再降 v3（transform27）：在 r26 cmp+sub<=4 之外，
+   解三類 r26 拒絕——pre-case flag 宣告上提、mid-break＋outer
+   continue 改 do-while＋continue 旗標、裸區塊尾 continue/return
+   誤判 fallthrough 修正。WM_ 一律保留、case 值全保留於條件。
+   推薦層 cmp+sub<=6（呈現降級、非正確性修正，明標）。
+2. 型別強證據接管線原型：N1 反向 T1（呼叫端已型別→callee 未型別
+   參數，support>=2）以管線形狀 apply_strong_arg_types(codes,
+   names) 實作（整合點 emit_file_pseudo_c 內 _r19t_apply_file 後、
+   apply_weak_layer 前），迭代至不動點、只改簽名行、稽核遺失 0。
+3. 邊界降級新判準：dupname 呼叫者未知先拆出（r26 誤計 no-caller）；
+   位元組級訊號（前置位元組/入口位元組/word xref/NE entry table
+   匯出）＋文本訊號組合判準，以 alt_caller 507 支為負對照驗證
+   判準鑑別力。降級＝alias 呈現（程式碼保留於容器），非刪除。
+4. missing 分級推進：r26 口徑 kept 308（縮排感知）＋marked 601
+   重跑 run/cluster 分級，加表位置 owner 候選（最小包含 proc＋
+   唯一性）、proc_start/label_other 可解析層、stride-4 far 表
+   新訊號、負對照 target±2。仍不 force-emit 無證據區塊。
+
+重跑：python3 proto_queue.py（寫 量化27.json 並印摘要）
+測試：python3 -m unittest proto_queue_test -v
+"""
+import collections
+import glob
+import json
+import os
+import re
+import struct
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.expanduser("~/workspace/win16_decompiler")
+OURS_OUT = os.path.join(ROOT, "reports/round26/ours_out")
+GENERIC_TYPES = {"int", "long", "double", "unsigned char", "void", ""}
+TYPE_SAMPLES = ["WOLF3D.EXE", "JJFILE1.EXE", "WINMINE.EXE",
+                "BLAKJAK.EXE", "FREECELL.EXE"]
+
+
+def _typed(t):
+    return t not in GENERIC_TYPES
+
+
+# ---------------------------------------------------------------- 載入
+def load_funcs(ours_out=OURS_OUT):
+    out = []
+    for fn in sorted(glob.glob(os.path.join(ours_out, "*.funcs.json"))):
+        fname = os.path.basename(fn)[:-len(".funcs.json")]
+        with open(fn, encoding="utf-8") as fh:
+            for f in json.load(fh):
+                hdr = re.match(
+                    r"/\* seg(\d+):([0-9A-Fa-f]+)\.\.([0-9A-Fa-f]+)"
+                    r"\s+frame=(\d+)\s+arg_bytes=(\d+)", f["code"])
+                out.append(dict(
+                    file=fname, name=f["name"], seg=f["seg"],
+                    start=f["start"], insns=f["insns"], code=f["code"],
+                    end=int(hdr.group(3), 16) if hdr else None,
+                    frame=int(hdr.group(4)) if hdr else None,
+                    arg_bytes=int(hdr.group(5)) if hdr else None))
+    return out
+
+
+def load_ours(ours_out=OURS_OUT):
+    with open(os.path.join(ours_out, "ours.json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def strip_comments(code):
+    return re.sub(r"/\*.*?\*/", "", code, flags=re.S)
+
+
+def invariants(code):
+    """同 measure26 稽核口徑：callees/strings/cases/returns。"""
+    return {
+        "callees": collections.Counter(
+            c for c in re.findall(r"\b([A-Za-z_]\w*)\s*\(", code)
+            if c not in ("if", "while", "for", "switch", "return",
+                         "sizeof", "HIWORD", "LOWORD")),
+        "strings": collections.Counter(re.findall(r'"([^"]*)"', code)),
+        "cases": collections.Counter(
+            re.findall(r"^\s*(case .+|default):", code, re.M)),
+        "returns": code.count("return"),
+        "goto": strip_comments(code).count("goto L_")
+        + strip_comments(code).count("goto loc_"),
+        "switch": len(re.findall(r"\bswitch\s*\(", strip_comments(code))),
+    }
+
+
+def audit_lost(before_code, after_code):
+    """唯一 callee/字串真遺失（同 measure26：計數歸零才算）。"""
+    bi, ni = invariants(before_code), invariants(after_code)
+    lost = {}
+    for k in ("callees", "strings"):
+        lost[k] = {c: n for c, n in (bi[k] - ni[k]).items()
+                   if ni[k].get(c, 0) == 0
+                   and not re.match(r"(sub_|loc_)", c)}
+    lost["returns_delta"] = ni["returns"] - bi["returns"]
+    lost["goto_delta"] = ni["goto"] - bi["goto"]
+    lost["switch_delta"] = ni["switch"] - bi["switch"]
+    return lost
+
+
+# ---------------------------------------------------------------- switch 解析
+def parse_switches(code):
+    """同 r25/r26 口徑：kind 來自「switch 還原」註解（往前 400 字元）。"""
+    if "switch" not in code:
+        return []
+    out = []
+    for m in re.finditer(r"\bswitch\s*\(", code):
+        i = m.end() - 1
+        depth, j = 0, i
+        while j < len(code):
+            if code[j] == "(":
+                depth += 1
+            elif code[j] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        expr = code[i + 1:j].strip()
+        k = code.find("{", j)
+        if k < 0:
+            continue
+        depth, e, balanced = 0, len(code) - 1, False
+        for bm in re.finditer(r"[{}]", code[k:]):
+            if bm.group(0) == "{":
+                depth += 1
+            else:
+                depth -= 1
+                if depth == 0:
+                    e, balanced = k + bm.start(), True
+                    break
+        body = code[k + 1:e]
+        cases, has_def, d = [], False, 0
+        for tm in re.finditer(r"[{}]|\bcase\s+([^:;]+):|\bdefault\s*:", body):
+            t = tm.group(0)
+            if t == "{":
+                d += 1
+            elif t == "}":
+                d -= 1
+            elif d == 0:
+                if t.startswith("case"):
+                    cases.append(tm.group(1).strip())
+                else:
+                    has_def = True
+        pre = code[max(0, m.start() - 400):m.start()]
+        ann = list(re.finditer(r"switch 還原: ([a-z_]+), ([^*]*)\*/", pre))
+        out.append(dict(
+            expr=expr, cases=cases, default=has_def, body=body,
+            kind=ann[-1].group(1) if ann else "unannotated",
+            ann=ann[-1].group(2).strip() if ann else "",
+            start=m.start(), end=e, balanced=balanced))
+    return out
+
+
+def case_parts(body):
+    parts, d, last, label = [], 0, None, None
+    pre_end = None
+    for tm in re.finditer(r"[{}]|\bcase\s+([^:;]+):|\bdefault\s*:", body):
+        t = tm.group(0)
+        if t == "{":
+            d += 1
+        elif t == "}":
+            d -= 1
+        elif d == 0:
+            if label is None:
+                pre_end = tm.start()
+            else:
+                parts.append((label, body[last:tm.start()]))
+            label = tm.group(1).strip() if t.startswith("case") else "default"
+            last = tm.end()
+    if label is not None:
+        parts.append((label, body[last:]))
+    pre = body[:pre_end] if pre_end is not None else body
+    return pre, parts
+
+
+def _strip_sc(text):
+    """去註解/字串/字元但保留長度（位置對齊）。"""
+    text = re.sub(r"/\*.*?\*/", lambda m: " " * len(m.group(0)),
+                  text, flags=re.S)
+    text = re.sub(r'"(?:[^"\\]|\\.)*"', lambda m: " " * len(m.group(0)), text)
+    text = re.sub(r"'(?:[^'\\]|\\.)*'", lambda m: " " * len(m.group(0)), text)
+    return text
+
+
+def classify_break_continue(text):
+    """同 r26：break/continue 目標分類（文本保守判定）。"""
+    s = _strip_sc(text)
+    stack, seg_start = [], 0
+    res = dict(switch_breaks=0, outer_continues=0,
+               inner_breaks=0, inner_continues=0,
+               outer_continue_in_nested_switch=0)
+    for m in re.finditer(r"[{};]|\b(break|continue)\s*;", s):
+        t = m.group(0)
+        if t == "{":
+            header = s[seg_start:m.start()]
+            if re.search(r"\bswitch\s*\(", header):
+                kind = "switch"
+            elif re.search(r"\b(?:while|for)\s*\(", header):
+                kind = "loop"
+            elif re.search(r"\bdo\b", header):
+                kind = "do"
+            else:
+                kind = "plain"
+            stack.append(kind)
+            seg_start = m.end()
+        elif t == "}":
+            if stack:
+                stack.pop()
+            seg_start = m.end()
+        elif t == ";":
+            seg_start = m.end()
+        elif m.group(1) == "break":
+            if any(k in ("loop", "switch", "do") for k in stack):
+                res["inner_breaks"] += 1
+            else:
+                res["switch_breaks"] += 1
+            seg_start = m.end()
+        else:
+            if any(k in ("loop", "do") for k in stack):
+                res["inner_continues"] += 1
+            else:
+                res["outer_continues"] += 1
+                if "switch" in stack:
+                    res["outer_continue_in_nested_switch"] += 1
+            seg_start = m.end()
+    return res
+
+
+def _tail_stmt_unconditional(s, kw):
+    """s（已 strip）以 kw 結尾時，該尾陳述是否無條件執行。
+
+    取尾陳述片段（上一個 ; { } 之後）：若片段以 if/else/while/for
+    開頭（無大括號條件陳述）則為條件式，不算無條件終止。
+    r26 _terminates 未查此點（if(x) continue; 誤判終止），v27 收緊。
+    """
+    m = re.search(r"\b" + kw + r"\b[^;{}]*;\s*$", s)
+    if not m:
+        return False
+    seg = s[max(s.rfind(";", 0, m.start()),
+                s.rfind("{", 0, m.start()),
+                s.rfind("}", 0, m.start())) + 1:m.start()].strip()
+    return not re.match(r"(?:if|else|while|for)\b", seg)
+
+
+def terminates27(text):
+    """group body 是否無條件以 break/continue/return/goto 結尾。
+
+    v27 新增：尾端裸區塊 { ...; continue; } 遞迴判定（r26 誤判
+    nonempty_fallthrough 的 2 支皆此形狀）；條件式尾陳述收緊拒絕。
+    裸區塊＝匹配 { 之前為 ; } { : 或開頭（非 if/while/for/else/do）。
+    """
+    s = _strip_sc(text).strip()
+    if not s:
+        return False
+    for kw in ("break", "continue", "return", "goto"):
+        if _tail_stmt_unconditional(s, kw):
+            return True
+    if s.endswith("}"):
+        depth = 0
+        for i in range(len(s) - 1, -1, -1):
+            if s[i] == "}":
+                depth += 1
+            elif s[i] == "{":
+                depth -= 1
+                if depth == 0:
+                    header = s[:i].rstrip()
+                    if header and header[-1] not in ";{}:":
+                        return False    # if/while/else/do 區塊
+                    return terminates27(s[i + 1:-1])
+    return False
+
+
+_FLAG_DECL_RE = re.compile(r"int\s+(_r22_exit_\w+)\s*=\s*0\s*;")
+
+
+def pre_case_flag_decls(pre):
+    """pre-case 是否全為 r22 flag 物化宣告 int _r22_exit_* = 0;
+    回傳 flag 名清單或 None（含其他程式碼）。"""
+    rest = _FLAG_DECL_RE.sub("", _strip_sc(pre)).strip()
+    flags = _FLAG_DECL_RE.findall(pre)
+    if rest or not flags:
+        return None
+    return flags
+
+
+def replace_outer_continues(text, flag_name):
+    """把 switch 層 continue; 改為 { flag = 1; break; }。
+
+    只改不在 loop/do 內的 continue（目標為外層迴圈者）；巢狀 switch
+    內的 outer continue 不改（break 只出巢狀 switch）——呼叫端須先
+    以 classify 拒絕該形狀。回傳 (新文本, 替換數)。
+    """
+    s = _strip_sc(text)
+    stack, seg_start, edits = [], 0, []
+    for m in re.finditer(r"[{};]|\bcontinue\s*;", s):
+        t = m.group(0)
+        if t == "{":
+            header = s[seg_start:m.start()]
+            if re.search(r"\bswitch\s*\(", header):
+                kind = "switch"
+            elif re.search(r"\b(?:while|for)\s*\(", header):
+                kind = "loop"
+            elif re.search(r"\bdo\b", header):
+                kind = "do"
+            else:
+                kind = "plain"
+            stack.append(kind)
+            seg_start = m.end()
+        elif t == "}":
+            if stack:
+                stack.pop()
+            seg_start = m.end()
+        elif t == ";":
+            seg_start = m.end()
+        else:
+            if not any(k in ("loop", "do", "switch") for k in stack):
+                edits.append((m.start(), m.end()))
+            seg_start = m.end()
+    out = text
+    for a, b in reversed(edits):
+        out = out[:a] + "{ %s = 1; break; }" % flag_name + out[b:]
+    return out, len(edits)
+
+
+def switch_transform27(sw, allow_pre_hoist=False):
+    """switch -> if-else 鏈 v3；不安全回傳 (None, reason)。
+
+    相對 r26 switch_transform26 的擴大（皆保語意）：
+    - pre_hoist：pre-case 全為 int _r22_exit_* = 0; flag 宣告時
+      上提到 if-else 之前（原 switch 跳入 case 本就跳過宣告、值
+      未定；上提使每次進入構式重置為 0，與 r22 flag 物化意圖
+      一致——推定明標）。須呼叫端確認 flag 未在 switch 前使用
+      （allow_pre_hoist），否則拒絕。
+    - mid_continue：非尾端 switch break 與 outer continue 並存時，
+      do{...}while(0) 包裹＋outer continue 改旗標 break、出口後
+      if (flag) continue;（巢狀 switch 內的 outer continue 拒絕）。
+    - terminates27：裸區塊尾 continue/return 不再誤判 fallthrough；
+      條件式尾陳述收緊（r26 誤放行面縮小，明標）。
+    仍拒絕：真 fallthrough、fallthrough 進 default、pre-case 非
+    flag 宣告程式碼、expr 副作用、重複 case、大括號不平衡。
+    回傳 kind 為特徵組合字串（plain/dowhile[+pre_hoist]
+    [+mid_continue]）。
+    """
+    if not sw.get("balanced", True):
+        return None, "unbalanced_braces"
+    expr = sw["expr"]
+    if re.search(r"\(|\+\+|--|(?<![=!<>+\-*/%&|^])=(?!=)", expr):
+        return None, "expr_side_effect"
+    if len(sw["cases"]) != len(set(sw["cases"])):
+        return None, "dup_case_label"
+    pre, parts = case_parts(sw["body"])
+    hoist_lines = []
+    if _strip_sc(pre).strip():
+        flags = pre_case_flag_decls(pre)
+        if flags is None:
+            return None, "pre_case_code_or_decl"
+        if not allow_pre_hoist:
+            return None, "pre_case_flag_hoist_not_allowed"
+        hoist_lines = [l.strip() for l in pre.splitlines() if l.strip()]
+    if not parts:
+        return None, "no_parts"
+    groups, pending = [], []
+    for label, body in parts:
+        text = body.strip()
+        if label == "default":
+            if pending:
+                return None, "fallthrough_to_default"
+            groups.append((["default"], text))
+            continue
+        pending.append(label)
+        if text:
+            groups.append((pending, text))
+            pending = []
+    tail_empty = pending
+    has_default = any(g[0] == ["default"] for g in groups)
+    if tail_empty and has_default:
+        groups.append((tail_empty, ""))
+    for idx, (labels, text) in enumerate(groups):
+        if idx < len(groups) - 1 and text and not terminates27(text):
+            return None, "nonempty_fallthrough"
+    # break/continue 分類；尾端無條件 break 移除不算 mid
+    need_dowhile, need_mid_continue = False, False
+    group_info = []
+    for labels, text in groups:
+        cls = classify_break_continue(text)
+        tail_break = _tail_stmt_unconditional(
+            _strip_sc(text).strip(), "break")
+        mid_breaks = cls["switch_breaks"] - (1 if tail_break else 0)
+        group_info.append((labels, text, tail_break))
+        if mid_breaks > 0:
+            need_dowhile = True
+            if cls["outer_continues"] > 0:
+                if cls["outer_continue_in_nested_switch"] > 0:
+                    return None, "mid_continue_in_nested_switch"
+                need_mid_continue = True
+        elif cls["outer_continues"] > 0 and need_dowhile:
+            if cls["outer_continue_in_nested_switch"] > 0:
+                return None, "mid_continue_in_nested_switch"
+            need_mid_continue = True
+    # continue 旗標名避開 body 既有名稱
+    cont_flag = "_r27_cont"
+    n = 0
+    while cont_flag in sw["body"]:
+        n += 1
+        cont_flag = "_r27_cont_%d" % n
+    branches, default_text = [], None
+    for labels, text, tail_break in group_info:
+        if tail_break:
+            text = re.sub(r"\bbreak\s*;\s*$", "", text).strip()
+        if need_mid_continue:
+            text, _ = replace_outer_continues(text, cont_flag)
+        if labels == ["default"]:
+            default_text = text
+        else:
+            cond = " || ".join(f"({expr} == {lab})" for lab in labels)
+            branches.append((cond, text))
+    lines = list(hoist_lines)
+    if need_mid_continue:
+        lines.append("int %s = 0;  /* r27 switch 降級 continue 旗標 */"
+                     % cont_flag)
+    if need_dowhile:
+        lines.append("do {")
+    pad = "    " if need_dowhile else ""
+    for idx, (cond, text) in enumerate(branches):
+        head = "if" if idx == 0 else "} else if"
+        lines.append(f"{pad}{head} ({cond}) {{")
+        if text:
+            lines.append(pad + "    " + text.replace("\n", "\n" + pad + "    "))
+    if default_text is not None:
+        lines.append(f"{pad}}} else {{" if branches else f"{pad}{{")
+        if default_text:
+            lines.append(pad + "    "
+                         + default_text.replace("\n", "\n" + pad + "    "))
+    if branches or default_text is not None:
+        lines.append(f"{pad}}}")
+    if need_dowhile:
+        lines.append("} while (0);")
+    if need_mid_continue:
+        lines.append("if (%s) continue;" % cont_flag)
+    kind = "dowhile" if need_dowhile else "plain"
+    if hoist_lines:
+        kind += "+pre_hoist"
+    if need_mid_continue:
+        kind += "+mid_continue"
+    return "\n".join(lines), kind
+
+
+def has_wm_case(sw):
+    return any(c.startswith("WM_") for c in sw["cases"])
+
+
+def downgrade_eligible27(sw, max_cases=6, func_before="",
+                         kinds=("cmp_chain", "sub_chain")):
+    """口徑對齊降級資格 v3：推定鏈、case<=max_cases、WM_ 保留、
+    transform27 安全。pre_hoist 另須 flag 未在 switch 前使用。"""
+    if sw["kind"] not in kinds or len(sw["cases"]) > max_cases:
+        return False
+    if has_wm_case(sw):
+        return False
+    pre, _ = case_parts(sw["body"])
+    flags = pre_case_flag_decls(pre) if _strip_sc(pre).strip() else []
+    allow_hoist = bool(flags) and not any(f in func_before for f in flags)
+    return switch_transform27(sw, allow_pre_hoist=allow_hoist)[0] is not None
+
+
+def apply_switch_downgrade27(code, max_cases=6):
+    """對單一函式文本套用降級（由後往前）；回傳 (新文本, stats)。
+
+    整合形狀同主程式 _r26_switch_downgrade(lines, stats)，整合時
+    以 max_cases=6 取代 r26 的 4 並換 transform27。
+    """
+    stats = collections.Counter()
+    if "switch" not in code:
+        return code, stats
+    for sw in reversed(parse_switches(code)):
+        if not downgrade_eligible27(sw, max_cases,
+                                    func_before=code[:sw["start"]]):
+            continue
+        pre, _ = case_parts(sw["body"])
+        flags = pre_case_flag_decls(pre) if _strip_sc(pre).strip() else []
+        allow = bool(flags) and not any(
+            f in code[:sw["start"]] for f in flags)
+        out, kind = switch_transform27(sw, allow_pre_hoist=allow)
+        if out is None:
+            continue
+        ls = code.rfind("\n", 0, sw["start"]) + 1
+        indent = code[ls:sw["start"]]
+        if indent.strip():
+            stats["switch27_skip_nonindent"] += 1
+            continue
+        repl = "\n".join((indent + l) if l else l
+                         for l in out.splitlines())
+        code = code[:ls] + repl + code[sw["end"] + 1:]
+        stats["switch_downgraded27_" + kind] += 1
+        stats["switch27_cases_preserved"] += len(sw["cases"])
+    return code, stats
+
+
+def measure_switch(funcs):
+    allsw = []
+    for f in funcs:
+        for s in parse_switches(f["code"]):
+            allsw.append({**s, "file": f["file"], "func": f["name"],
+                          "func_before": f["code"][:s["start"]]})
+    total = len(allsw)
+    tiers = {}
+    for max_cases in (4, 5, 6, 7, 8):
+        elig = [s for s in allsw if downgrade_eligible27(
+            s, max_cases, func_before=s["func_before"])]
+        kinds = collections.Counter()
+        for s in elig:
+            pre, _ = case_parts(s["body"])
+            flags = (pre_case_flag_decls(pre)
+                     if _strip_sc(pre).strip() else [])
+            allow = bool(flags) and not any(
+                x in s["func_before"] for x in flags)
+            kinds[switch_transform27(s, allow_pre_hoist=allow)[1]] += 1
+        tiers["cmp+sub<=%d" % max_cases] = dict(
+            eligible=len(elig), switch_after=total - len(elig),
+            cases_preserved=sum(len(s["cases"]) for s in elig),
+            by_kind=dict(kinds.most_common()))
+    # 拒絕原因分母：cmp+sub 非 WM 全部（76 支，r26 剩餘推定鏈）
+    denom = [s for s in allsw if s["kind"] in ("cmp_chain", "sub_chain")
+             and not has_wm_case(s)]
+    reasons = collections.Counter()
+    for s in denom:
+        pre, _ = case_parts(s["body"])
+        flags = (pre_case_flag_decls(pre)
+                 if _strip_sc(pre).strip() else [])
+        allow = bool(flags) and not any(x in s["func_before"] for x in flags)
+        out, why = switch_transform27(s, allow_pre_hoist=allow)
+        reasons[why if out is not None else "REJECT:" + why] += 1
+    # 推薦層 <=6 逐檔套用＋稽核
+    per_file, audit_fail = {}, 0
+    tot_stats = collections.Counter()
+    for f in funcs:
+        new_code, st = apply_switch_downgrade27(f["code"], max_cases=6)
+        if not st:
+            continue
+        tot_stats.update(st)
+        pf = per_file.setdefault(f["file"], collections.Counter())
+        pf["downgraded"] += sum(v for k, v in st.items()
+                                if k.startswith("switch_downgraded27_"))
+        lost = audit_lost(f["code"], new_code)
+        pf["goto_delta"] += lost["goto_delta"]
+        pf["returns_delta"] += lost["returns_delta"]
+        if lost["callees"] or lost["strings"]:
+            audit_fail += 1
+            pf["audit_lost_funcs"] += 1
+        # case 值保留：降級 switch 的每個 case 值須出現在條件中
+        for s in parse_switches(f["code"]):
+            if downgrade_eligible27(s, 6, func_before=f["code"][:s["start"]]):
+                for c in s["cases"]:
+                    if "%s == %s" % (s["expr"], c) not in new_code:
+                        audit_fail += 1
+        # WM switch 數不變
+        wm_before = sum(1 for s in parse_switches(f["code"])
+                        if has_wm_case(s))
+        wm_after = sum(1 for s in parse_switches(new_code)
+                       if has_wm_case(s))
+        if wm_before != wm_after:
+            audit_fail += 1
+            pf["wm_changed"] += 1
+    return dict(
+        denominator="r26 ours_out 29 檔偽 C 文本 switch 總數",
+        total=total,
+        by_kind=dict(collections.Counter(s["kind"] for s in allsw)),
+        wm_retained=sum(1 for s in allsw if has_wm_case(s)),
+        wm_by_kind=dict(collections.Counter(
+            s["kind"] for s in allsw if has_wm_case(s))),
+        ghidra_switch=162,
+        tiers=tiers,
+        reject_denom_cmp_sub_nonwm=len(denom),
+        transform27_outcomes=dict(reasons.most_common()),
+        recommended="cmp+sub<=6",
+        applied_stats=dict(tot_stats),
+        per_file={k: dict(v) for k, v in sorted(per_file.items())},
+        audit_fail=audit_fail,
+        note="降級為口徑對齊呈現降級（推定鏈改回 if-else），非正確性"
+             "修正；WM_ 一律保留；case 值全保留於條件；goto/returns "
+             "delta 逐檔見 per_file（應為 0）",
+    )
+
+
+# ---------------------------------------------------------------- 型別
+def parse_params(code):
+    head = code.split("\n{")[0]
+    m = re.search(r"\(([^()]*)\)\s*(?:/\*.*)?$", head.strip(), re.S)
+    out = []
+    if m and m.group(1).strip() not in ("void", ""):
+        for p in m.group(1).split(","):
+            p = re.sub(r"/\*.*?\*/", "", p).strip()
+            mm = re.match(r"(.+?)\s+([A-Za-z_]\w*)$", p)
+            if mm:
+                out.append((mm.group(1).strip(), mm.group(2)))
+    return out
+
+
+def vars_of_code(code):
+    out = {}
+    for typ, var in parse_params(code):
+        out[var] = typ
+    for line in code.split("\n"):
+        mm = re.match(r"\s+([A-Za-z_][\w *]*?)\s+"
+                      r"(var_[0-9A-Fa-f]+|local_[0-9A-Fa-f]+)\s*;", line)
+        if mm and mm.group(1).strip() != "return":
+            out[mm.group(2)] = mm.group(1).strip()
+    return out
+
+
+def split_args(s):
+    out, d, cur = [], 0, ""
+    for ch in s:
+        if ch in "([:":
+            d += 1
+        elif ch in ")]":
+            d -= 1
+        if ch == "," and d == 0:
+            out.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+    if cur.strip():
+        out.append(cur.strip())
+    return out
+
+
+def calls(code):
+    for m in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", code):
+        i = m.end() - 1
+        d, j = 0, i
+        while j < len(code):
+            if code[j] == "(":
+                d += 1
+            elif code[j] == ")":
+                d -= 1
+                if d == 0:
+                    break
+            j += 1
+        yield m.group(1), split_args(code[i + 1:j])
+
+
+def strong_arg_candidates(codes, names, applied=None):
+    """N1 反向 T1 候選：呼叫端已型別變數→callee int 參數。
+
+    applied: {(func,param): type} 已套用型別（迭代傳播用）。
+    回傳 (candidates, control)：candidates {(func,param):
+    (type, support, distinct_callers)} 僅單一型別證據者；
+    control 為參數已型別時呼叫端一致率（對照組）。
+    """
+    applied = applied or {}
+    sig = {}
+    for code, name in zip(codes, names):
+        sig[name] = [(applied.get((name, pn), pt), pn)
+                     for pt, pn in parse_params(code)]
+    namecnt = collections.Counter(names)
+    ev = collections.defaultdict(lambda: collections.defaultdict(list))
+    for code, name in zip(codes, names):
+        vs = vars_of_code(code)
+        for pt, pn in sig.get(name, []):
+            vs[pn] = pt
+        for callee, args in calls(code):
+            if (callee not in sig or namecnt[callee] != 1
+                    or callee == name
+                    or len(args) != len(sig[callee])):
+                continue
+            for (ptyp, pname), a in zip(sig[callee], args):
+                a = a.strip()
+                if a in vs and _typed(vs[a]):
+                    ev[(callee, pname, ptyp)][vs[a]].append(name)
+    cand, ctrl = {}, collections.Counter()
+    for (callee, pname, ptyp), c in ev.items():
+        if ptyp == "int":
+            if len(c) == 1:
+                t = next(iter(c))
+                cand[(callee, pname)] = (t, len(c[t]), len(set(c[t])))
+        else:
+            ctrl["agree" if len(c) == 1 and next(iter(c)) == ptyp
+                 else "disagree_or_multi"] += 1
+            if sum(len(v) for v in c.values()) >= 2:
+                ctrl["support_ge2_agree" if len(c) == 1
+                     and next(iter(c)) == ptyp
+                     else "support_ge2_disagree"] += 1
+    return cand, ctrl
+
+
+def apply_strong_arg_types(codes, names, min_support=2):
+    """型別強證據管線原型：迭代套用 N1 support>=min_support。
+
+    形狀對齊 emit_file_pseudo_c 檔案層 pass：輸入 (codes, names)，
+    回傳 (new_codes, stats)。整合點：_r19t_apply_file 之後、
+    apply_weak_layer 之前。只改簽名行 int param -> TYPE param；
+    強證據分 distinct_caller>=2 與 same_caller 多呼叫點兩層明標
+    （後者證據較弱，stats 分開計、不混稱）。
+    """
+    codes = list(codes)
+    applied = {}
+    stats = collections.Counter()
+    detail = []
+    for rnd in range(1, 11):
+        cand, ctrl = strong_arg_candidates(codes, names, applied)
+        if rnd == 1:
+            stats["control_agree"] += ctrl["agree"]
+            stats["control_disagree"] += ctrl["disagree_or_multi"]
+            stats["control_support_ge2_agree"] += ctrl["support_ge2_agree"]
+            stats["control_support_ge2_disagree"] += \
+                ctrl["support_ge2_disagree"]
+            stats["candidates_round1"] += len(cand)
+        new = {k: v for k, v in cand.items()
+               if v[1] >= min_support and k not in applied}
+        if not new:
+            stats["rounds"] = rnd - 1
+            break
+        for (func, param), (typ, support, distinct) in sorted(new.items()):
+            idx = names.index(func)
+            head, sep, rest = codes[idx].partition("\n{")
+            new_head, nsub = re.subn(
+                r"\bint\s+" + re.escape(param) + r"\b",
+                typ + " " + param, head, count=1)
+            if nsub != 1:
+                stats["rewrite_fail"] += 1
+                continue
+            codes[idx] = new_head + sep + rest
+            applied[(func, param)] = typ
+            tier = ("distinct_caller" if distinct >= 2
+                    else "same_caller_multi_site")
+            stats["applied_" + tier] += 1
+            detail.append(dict(func=func, param=param, type=typ,
+                               support=support,
+                               distinct_callers=distinct, tier=tier,
+                               round=rnd))
+    else:
+        stats["rounds"] = 10
+    stats["applied_total"] = len(applied)
+    return codes, stats, detail
+
+
+def measure_types(funcs, ours):
+    byfile = collections.defaultdict(list)
+    for f in funcs:
+        byfile[f["file"]].append(f)
+    per_file, audit_fail = {}, 0
+    for fname in sorted(byfile):
+        fs = byfile[fname]
+        codes = [f["code"] for f in fs]
+        names = [f["name"] for f in fs]
+        new_codes, stats, detail = apply_strong_arg_types(codes, names)
+        lost_funcs = 0
+        for before, after in zip(codes, new_codes):
+            if before == after:
+                continue
+            lost = audit_lost(before, after)
+            if lost["callees"] or lost["strings"] \
+                    or lost["returns_delta"] or lost["goto_delta"] \
+                    or lost["switch_delta"]:
+                lost_funcs += 1
+            # 只允許簽名行不同
+            bl, al = before.splitlines(), after.splitlines()
+            if len(bl) != len(al) or sum(
+                    1 for x, y in zip(bl, al) if x != y) != 1:
+                lost_funcs += 1
+        audit_fail += lost_funcs
+        per_file[fname] = dict(stats=dict(stats), detail=detail,
+                               audit_lost_funcs=lost_funcs)
+    five = [o for o in ours if o.get("type_coverage")]
+    lt = sum(o["type_coverage"]["local_typed"] for o in five)
+    ltot = sum(o["type_coverage"]["local_total"] for o in five)
+    at = sum(o["type_coverage"]["arg_typed"] for o in five)
+    atot = sum(o["type_coverage"]["arg_total"] for o in five)
+    five_applied = sum(per_file[f]["stats"].get("applied_total", 0)
+                       for f in TYPE_SAMPLES)
+    all_applied = sum(v["stats"].get("applied_total", 0)
+                      for v in per_file.values())
+    ctrl = collections.Counter()
+    for v in per_file.values():
+        for k in ("control_agree", "control_disagree",
+                  "control_support_ge2_agree",
+                  "control_support_ge2_disagree"):
+            ctrl[k] += v["stats"].get(k, 0)
+    return dict(
+        denominator="五樣本 local %d/%d、arg %d/%d（r26 type_coverage "
+                    "口徑，generic 不算已型別）" % (lt, ltot, at, atot),
+        five_samples=TYPE_SAMPLES,
+        local_before="%d/%d=%.1f%%" % (lt, ltot, 100 * lt / ltot),
+        arg_before="%d/%d=%.1f%%" % (at, atot, 100 * at / atot),
+        five_applied=five_applied,
+        arg_after_five="%d/%d=%.2f%%" % (at + five_applied, atot,
+                                         100 * (at + five_applied) / atot),
+        all29_applied=all_applied,
+        control_all29=dict(ctrl),
+        per_file={k: v for k, v in per_file.items()
+                  if v["stats"].get("applied_total")
+                  or v["stats"].get("candidates_round1")},
+        audit_fail=audit_fail,
+        note="正確性修正（非降級）：support>=2 強證據入管線；"
+             "distinct_caller/same_caller 分層明標；迭代至不動點；"
+             "弱標籤不進分子（同 r25/r26 口徑）",
+    )
+
+
+# ---------------------------------------------------------------- 邊界
+def parse_ne_segments(data):
+    if data[:2] != b"MZ" or len(data) < 0x40:
+        return []
+    ne = struct.unpack_from("<I", data, 0x3C)[0]
+    if ne + 64 > len(data) or data[ne:ne + 2] != b"NE":
+        return []
+    seg_count = struct.unpack_from("<H", data, ne + 0x1C)[0]
+    seg_off = ne + struct.unpack_from("<H", data, ne + 0x22)[0]
+    align = struct.unpack_from("<H", data, ne + 0x32)[0] or 9
+    segs = []
+    for i in range(seg_count):
+        o = seg_off + i * 8
+        if o + 8 > len(data):
+            break
+        sector, length, flags, alloc = struct.unpack_from(
+            "<HHHH", data, o)
+        segs.append(dict(index=i + 1, file_off=sector << align,
+                         length=length or (0x10000 if sector else 0),
+                         flags=flags, alloc=alloc))
+    return segs
+
+
+def ne_entry_exports(data):
+    """NE entry table -> {(seg, off)} 匯出入口集合（靜態解析）。"""
+    if data[:2] != b"MZ" or len(data) < 0x40:
+        return set()
+    ne = struct.unpack_from("<I", data, 0x3C)[0]
+    if ne + 64 > len(data) or data[ne:ne + 2] != b"NE":
+        return set()
+    entry_off = struct.unpack_from("<H", data, ne + 0x04)[0]
+    entry_len = struct.unpack_from("<H", data, ne + 0x06)[0]
+    out, o, end = set(), ne + entry_off, ne + entry_off + entry_len
+    while o < end and o + 1 < len(data):
+        cnt, ind = data[o], data[o + 1]
+        if cnt == 0:
+            break
+        o += 2
+        for _ in range(cnt):
+            if ind == 0:
+                pass
+            elif ind == 0xFF:
+                if o + 6 > len(data):
+                    break
+                _fl, _i, segn, off = struct.unpack_from("<BHBH", data, o)
+                o += 6
+                out.add((segn, off))
+            else:
+                if o + 3 > len(data):
+                    break
+                _fl, off = struct.unpack_from("<BH", data, o)
+                o += 3
+                out.add((ind, off))
+    return out
+
+
+def seg_bytes_map(data):
+    segs = parse_ne_segments(data)
+    if segs:
+        return {s["index"]: data[s["file_off"]:
+                                  s["file_off"] + s["length"]]
+                for s in segs}
+    hdr = struct.unpack_from("<H", data, 8)[0] * 16
+    return {1: data[hdr:hdr + 65536]}
+
+
+def word_index(seg_bytes):
+    idx = collections.defaultdict(list)
+    for off in range(len(seg_bytes) - 1):
+        idx[struct.unpack_from("<H", seg_bytes, off)[0]].append(off)
+    return idx
+
+
+def _named(name):
+    return not re.fullmatch(r"sub_[0-9A-Fa-f]+|.*_\d+", name)
+
+
+def annotate_boundaries(funcs, ours):
+    """容器/呼叫者/位元組訊號標註（就地加欄位）。"""
+    byfile = collections.defaultdict(list)
+    for f in funcs:
+        byfile[f["file"]].append(f)
+    rel = {r["file"]: r.get("rel") for r in ours if r.get("ok")}
+    for fname, fs in byfile.items():
+        namecnt = collections.Counter(f["name"] for f in fs)
+        callcnt = collections.Counter()
+        for f in fs:
+            for name in re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(",
+                                   f["code"]):
+                if name != f["name"]:
+                    callcnt[name] += 1
+        data = None
+        if rel.get(fname):
+            with open(os.path.join(ROOT, rel[fname]), "rb") as fh:
+                data = fh.read()
+        segmap = seg_bytes_map(data) if data else {}
+        exports = ne_entry_exports(data) if data else set()
+        widx_cache = {}
+        for f in fs:
+            cs = [g for g in fs if g is not f and g["seg"] == f["seg"]
+                  and g["end"] is not None
+                  and g["start"] < f["start"] < g["end"]]
+            f["container"] = (min(cs, key=lambda x: x["end"] - x["start"])
+                              if cs else None)
+            f["dupname"] = namecnt[f["name"]] > 1
+            f["callers"] = (None if f["dupname"]
+                            else callcnt.get(f["name"], 0))
+            f["named"] = _named(f["name"])
+            f["exported"] = (f["seg"], f["start"]) in exports
+            sb = segmap.get(f["seg"])
+            if sb and 0 < f["start"] < len(sb):
+                f["prev_byte"] = sb[f["start"] - 1]
+                f["entry_bytes"] = sb[f["start"]:f["start"] + 3].hex()
+            else:
+                f["prev_byte"] = None
+                f["entry_bytes"] = None
+            if sb and f["start"] <= 0xFFFF and f["container"] is not None:
+                if f["seg"] not in widx_cache:
+                    widx_cache[f["seg"]] = word_index(sb)
+                occ = widx_cache[f["seg"]].get(f["start"], [])
+                c = f["container"]
+                f["word_occ"] = len(occ)
+                f["word_occ_outside_container"] = sum(
+                    1 for o in occ
+                    if not (c["start"] <= o < c["end"]))
+            else:
+                f["word_occ"] = None
+                f["word_occ_outside_container"] = None
+    return byfile
+
+
+def boundary_category27(f):
+    """r27 分類：dupname 呼叫者未知先拆（r26 誤計 no-caller 修正）。"""
+    if f["container"] is None:
+        return "primary_noncontained"
+    if f["dupname"]:
+        return "contained_dupname_caller_unknown"
+    if (f["callers"] or 0) > 0:
+        return ("alt_shared_tail_caller" if f["end"] == f["container"]["end"]
+                else "alt_nested_caller")
+    if f["named"]:
+        return "contained_named_no_caller"
+    return ("contained_unnamed_no_caller_tiny" if f["insns"] <= 5
+            else "contained_unnamed_no_caller_big")
+
+
+def boundary_downgrade_candidate27(f):
+    """邊界 alias 降級判準（呈現降級、程式碼保留於容器）。
+
+    全部須成立：contained＋唯一名＋無呼叫者＋未具名＋非匯出入口
+    ＋前置位元組非 ret/retf/int3/nop（非函式邊界跡象）＋容器外
+    無 word xref（jump 表/資料表未指向）＋frame/arg 與容器相同。
+    任一訊號缺失（位元組不可得）即不降（保守）。
+    """
+    c = f["container"]
+    if c is None or f["dupname"] or (f["callers"] or 0) > 0:
+        return False
+    if f["named"] or f["exported"]:
+        return False
+    if f["prev_byte"] is None or f["prev_byte"] in (
+            0xC3, 0xC2, 0xCB, 0xCA, 0xCC, 0x90):
+        return False
+    if f["word_occ_outside_container"] is None \
+            or f["word_occ_outside_container"] > 0:
+        return False
+    return f["frame"] == c["frame"] and f["arg_bytes"] == c["arg_bytes"]
+
+
+def measure_boundaries(funcs, ours):
+    annotate_boundaries(funcs, ours)
+    for f in funcs:
+        f["_cat27"] = boundary_category27(f)
+    cats = collections.Counter(f["_cat27"] for f in funcs)
+    contained = [f for f in funcs if f["container"] is not None]
+    review = [f for f in funcs if f["_cat27"] in (
+        "contained_named_no_caller",
+        "contained_unnamed_no_caller_tiny",
+        "contained_unnamed_no_caller_big")]
+    cand = [f for f in funcs if boundary_downgrade_candidate27(f)]
+    # 負對照：判準去掉呼叫者條件後，alt_caller（真替代入口）命中率
+    def crit_no_caller(f):
+        g = dict(f)
+        g["callers"] = 0
+        return boundary_downgrade_candidate27(g)
+    alt = [f for f in funcs if f["_cat27"] in (
+        "alt_nested_caller", "alt_shared_tail_caller")]
+    signals = {}
+    for name, sub in (("alt_caller", alt), ("review_queue", review),
+                      ("dupname_unknown",
+                       [f for f in funcs if f["_cat27"] ==
+                        "contained_dupname_caller_unknown"])):
+        if not sub:
+            continue
+        signals[name] = dict(
+            n=len(sub),
+            exported=sum(1 for f in sub if f["exported"]),
+            prev_ret_pad=sum(1 for f in sub if f["prev_byte"] in
+                             (0xC3, 0xC2, 0xCB, 0xCA, 0xCC, 0x90)),
+            prev_other=sum(1 for f in sub if f["prev_byte"] is not None
+                           and f["prev_byte"] not in
+                           (0xC3, 0xC2, 0xCB, 0xCA, 0xCC, 0x90)),
+            prev_none=sum(1 for f in sub if f["prev_byte"] is None),
+            entry_push_bp=sum(1 for f in sub
+                              if (f["entry_bytes"] or "").startswith("55")),
+            word_xref_outside=sum(
+                1 for f in sub
+                if (f["word_occ_outside_container"] or 0) > 0),
+            frame_arg_same=sum(
+                1 for f in sub
+                if f["frame"] == f["container"]["frame"]
+                and f["arg_bytes"] == f["container"]["arg_bytes"]),
+            crit_no_caller_hit=sum(1 for f in sub if crit_no_caller(f)),
+        )
+    per_file = {}
+    for f in cand:
+        per_file[f["file"]] = per_file.get(f["file"], 0) + 1
+    cand_a = [f for f in cand if f["end"] == f["container"]["end"]]
+    alt_a = [f for f in alt if crit_no_caller(f)
+             and f["end"] == f["container"]["end"]]
+    return dict(
+        denominator="r26 ours_out 29 檔函式總數 %d（Ghidra 6,020）"
+                    % len(funcs),
+        categories=dict(cats.most_common()),
+        categories_sum=sum(cats.values()),
+        contained=len(contained),
+        review_queue=len(review),
+        dupname_caller_unknown=cats["contained_dupname_caller_unknown"],
+        signals=signals,
+        downgrade_candidates=len(cand),
+        downgrade_tier_a_same_end=len(cand_a),
+        downgrade_tier_b_other=len(cand) - len(cand_a),
+        control_alt_caller_tier_a_hit=len(alt_a),
+        safe_auto_downgrade_proven_nonentry=0,
+        downgrade_per_file=dict(sorted(per_file.items())),
+        control_alt_caller_crit_hit=signals.get(
+            "alt_caller", {}).get("crit_no_caller_hit"),
+        note="呈現降級（alias 併入容器、程式碼保留、可逆）非刪除；"
+             "判準僅證明無已知引用（無呼叫者/匯出/容器外 word xref），"
+             "不證明非真入口——alt_caller 負對照同判準命中率與 "
+             "review 同量級，safe_auto_downgrade（證明非入口）維持 0；"
+             "dupname 拆出後 review_queue 與 r26 207 口徑不同（明標）",
+    )
+
+
+# ---------------------------------------------------------------- missing
+KEPT_CATS = {"inown_only", "inown_and_other_range", "label_other_inown"}
+
+
+def table_run(seg_bytes, widx, value, plausible, stride=2):
+    """目標 word 連續表段長度（stride=2 near 表 / 4 far 表 off 欄）。"""
+    best, bestpos = 0, None
+    for occ in widx.get(value, ()):
+        l = occ
+        while l - stride >= 0 and struct.unpack_from(
+                "<H", seg_bytes, l - stride)[0] in plausible:
+            l -= stride
+        r = occ
+        while r + stride + 2 <= len(seg_bytes) and struct.unpack_from(
+                "<H", seg_bytes, r + stride)[0] in plausible:
+            r += stride
+        n = (r - l) // stride + 1
+        if n > best:
+            best, bestpos = n, (l, occ, r)
+    return best, bestpos
+
+
+def cluster_score(seg_bytes, widx, value, plausible):
+    best = -1
+    for occ in widx.get(value, ()):
+        n = 0
+        for d in (-4, -2, 2, 4):
+            o = occ + d
+            if 0 <= o and o + 2 <= len(seg_bytes):
+                if struct.unpack_from("<H", seg_bytes, o)[0] in plausible:
+                    n += 1
+        best = max(best, n)
+    return best
+
+
+def missing_tier27(run, cluster, occ, cat):
+    """分級標註（不 force-emit）：可解析層優先，其次表證據強度。"""
+    if cat == "proc_start":
+        return "resolvable_proc_start"
+    if cat == "label_other":
+        return "resolvable_label_other"
+    if run >= 5:
+        return "run>=5_strong"
+    if run >= 3:
+        return "run>=3"
+    if run >= 2:
+        return "run>=2"
+    if cluster >= 1:
+        return "cluster_only"
+    if occ:
+        return "occ_only"
+    return "none"
+
+
+def measure_missing(funcs, ours):
+    byfile = collections.defaultdict(list)
+    for f in funcs:
+        byfile[f["file"]].append(f)
+    rel = {r["file"]: r.get("rel") for r in ours if r.get("ok")}
+    groups = collections.defaultdict(collections.Counter)
+    tiers = collections.Counter()
+    owner_stats = collections.Counter()
+    per_file = {}
+    for fname in sorted(byfile):
+        fs = byfile[fname]
+        if not rel.get(fname):
+            continue
+        with open(os.path.join(ROOT, rel[fname]), "rb") as fh:
+            data = fh.read()
+        segmap = seg_bytes_map(data)
+        for fn in fs:
+            fn["_labels"] = {int(x[2:], 16) for x in re.findall(
+                r"(?m)^\s*(L_[0-9A-Fa-f]+):", fn["code"])}
+        plaus = collections.defaultdict(set)
+        label_owners = collections.defaultdict(set)
+        proc_starts = collections.defaultdict(dict)
+        for fn in fs:
+            plaus[fn["seg"]].add(fn["start"])
+            plaus[fn["seg"]].update(fn["_labels"])
+            proc_starts[fn["seg"]][fn["start"]] = fn["name"]
+            for lb in fn["_labels"]:
+                label_owners[(fn["seg"], lb)].add(fn["name"])
+        rows = []
+        for fn in fs:
+            lines = fn["code"].splitlines()
+            for i, line in enumerate(lines):
+                m = re.search(r"未解跳躍 L_([0-9A-Fa-f]+)"
+                              r"(?: -> (\S+?))?（([^，）]+)", line)
+                if not m:
+                    continue
+                ea, cat = int(m.group(1), 16), m.group(3)
+                prev = " | ".join(x.strip()
+                                  for x in lines[max(0, i - 3):i])
+                ctx = "case" if ("case " in line or "case " in prev) \
+                    else "plain"
+                rows.append((fn, ea, cat, ctx))
+                plaus[fn["seg"]].add(ea)
+        pf = per_file.setdefault(fname, collections.Counter())
+        widx_cache = {}
+        for fn, ea, cat, ctx in rows:
+            grp = ("kept" if cat in KEPT_CATS else "marked") + "_" + ctx
+            g = groups[grp]
+            g["n"] += 1
+            g["cat_" + cat] += 1
+            pf["n"] += 1
+            pf[grp] += 1
+            sb = segmap.get(fn["seg"])
+            if sb is None or ea > 0xFFFF:
+                g["no_evidence_possible"] += 1
+                tiers["no_evidence_possible"] += 1
+                continue
+            g["eligible"] += 1
+            if fn["seg"] not in widx_cache:
+                widx_cache[fn["seg"]] = word_index(sb)
+            widx = widx_cache[fn["seg"]]
+            run, pos = table_run(sb, widx, ea, plaus[fn["seg"]])
+            run4, _ = table_run(sb, widx, ea, plaus[fn["seg"]], stride=4)
+            cluster = cluster_score(sb, widx, ea, plaus[fn["seg"]])
+            tier = missing_tier27(run, cluster, run > 0, cat)
+            tiers[tier] += 1
+            g["tier_" + tier] += 1
+            if run4 >= 3:
+                g["stride4_run>=3"] += 1
+                if run < 3:
+                    g["stride4_only_run<3"] += 1
+            for delta, key in ((2, "ctrl_plus2"), (-2, "ctrl_minus2")):
+                if 0 <= ea + delta <= 0xFFFF:
+                    crun, _ = table_run(sb, widx, ea + delta,
+                                        plaus[fn["seg"]])
+                    g[key + "_run>=2"] += crun >= 2
+                    g[key + "_run>=5"] += crun >= 5
+            if run >= 3 and pos:
+                owners = [q for q in fs if q["seg"] == fn["seg"]
+                          and q["end"] is not None
+                          and q["start"] <= pos[0] < q["end"]]
+                if not owners:
+                    owner_stats["table_no_owner"] += 1
+                    g["table_no_owner"] += 1
+                else:
+                    minown = min(owners,
+                                 key=lambda q: q["end"] - q["start"])
+                    uniq = len(owners) == 1
+                    owner_stats["table_owner_unique" if uniq
+                                else "table_owner_multi"] += 1
+                    g["table_owner_unique" if uniq
+                      else "table_owner_multi"] += 1
+                    if minown is fn:
+                        owner_stats["table_owner_is_own"] += 1
+                        g["table_owner_is_own"] += 1
+                    else:
+                        owner_stats["table_owner_other"] += 1
+                        g["table_owner_other"] += 1
+            if cat == "proc_start":
+                g["proc_start_named_target"] += bool(
+                    proc_starts[fn["seg"]].get(ea))
+            if cat == "label_other":
+                g["label_other_owners_%d" % min(
+                    len(label_owners.get((fn["seg"], ea), ())), 3)] += 1
+    return dict(
+        denominator="r26 ours_out 未解跳躍文字口徑 kept 308（縮排感知，"
+                    "量測原始 kept 354 差 46 為縮排標籤誤計，明標）"
+                    "＋marked 601",
+        groups={k: dict(sorted(v.items()))
+                for k, v in sorted(groups.items())},
+        tiers=dict(tiers.most_common()),
+        tiers_sum=sum(tiers.values()),
+        table_owner=dict(owner_stats),
+        per_file={k: dict(v) for k, v in sorted(per_file.items()) if v["n"]},
+        note="分級標註推進（正確性/歸屬證據，非降級）；仍不 "
+             "force-emit 無證據區塊；負對照 target±2 同口徑",
+    )
+
+
+# ---------------------------------------------------------------- 主量測
+def main():
+    funcs = load_funcs()
+    ours = load_ours()
+    result = dict(
+        round=27,
+        baseline="r26 ours_out（29 成功、NSSHAFT.exe PE 拒絕明標）",
+        switch=measure_switch(funcs),
+        types=measure_types(funcs, ours),
+        boundaries=measure_boundaries(funcs, ours),
+        missing=measure_missing(funcs, ours),
+    )
+    out_path = os.path.join(HERE, "量化27.json")
+    with open(out_path, "w", encoding="utf-8") as fh:
+        json.dump(result, fh, ensure_ascii=False, indent=1)
+    sw, ty, bd, mi = (result["switch"], result["types"],
+                      result["boundaries"], result["missing"])
+    print("switch total", sw["total"], sw["by_kind"], "WM", sw["wm_retained"])
+    for k, v in sw["tiers"].items():
+        print(" ", k, v)
+    print(" transform27 outcomes", sw["transform27_outcomes"])
+    print(" applied", sw["applied_stats"], "audit_fail", sw["audit_fail"])
+    print("types five applied", ty["five_applied"], ty["arg_before"],
+          "->", ty["arg_after_five"], "all29", ty["all29_applied"],
+          "audit_fail", ty["audit_fail"], "control", ty["control_all29"])
+    print("boundaries", bd["categories"], "review", bd["review_queue"],
+          "candidates", bd["downgrade_candidates"],
+          "control_hit", bd["control_alt_caller_crit_hit"])
+    print(" signals", json.dumps(bd["signals"], ensure_ascii=False))
+    print("missing tiers", mi["tiers"], "sum", mi["tiers_sum"])
+    for k, v in mi["groups"].items():
+        print(" ", k, v)
+    print(" table_owner", mi["table_owner"])
+    print("wrote", out_path)
+    return result
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+_R27_SRC_UNSOLVABLE = r'''#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Win16 反編譯器第二十七輪 C 路原型：完全不能解項順攻。
+
+只寫 reports/round27/，不改主程式 work/win16_decompiler.py、不改
+original/。樣本只靜態分析、絕不執行；不猜名、推定明標。
+程度分級：完整/可用/實驗/僅偵測/未支援（PE 維持拒絕明標不做）。
+
+本輪新證據（逐項）：
+1. VB4 事件索引文法：控件屬性流尾統一文法 v2
+   ff <a∈{1,2,3}> [<b>] <u16 v> 00 00（len6/7/8 三形），
+   覆蓋率對照 r26 主型態 ff xx .. 00 00 00；a 與控件類別頭
+   (stream_head) 多數決一致率；stream_len=0 控件證實為掃描器
+   run 末筆邊界未知（非文法失敗），分母拆分明標。
+   v 仍非 stub 索引（v>stub 數比例量化），事件接線維持僅偵測。
+2. VB4 opcode 邊界/分組：word 對齊證據（偶/奇偏移 token
+   distinct/熵/top 覆蓋對照，奇偏移為負對照）、blob 長恆偶、
+   錨點前/後 token 分組、descriptor 表 token（負值域）與 blob
+   word token 重疊率。語意不命名，維持未支援。
+3. DFM NE 資源定位：NE 資源表驗證版解析 v2（無資源表時
+   rsrc_off==resident_name_off 的誤讀垃圾型別排除、shift 上限、
+   named type/id 名稱解析、entry 邊界驗證）；全資源型別（不限
+   RT_RCDATA）找 TPF0；語料擴至 samples 樹 + zip 成員 +
+   /tmp VB4 樣本目錄。真樣本仍 0 則程度維持實驗。
+4. LE type6 真樣本搜尋：本地語料全掃 LE/LX header（含 bound
+   形式：e_lfanew 不指向 header 時以欄位驗證搜尋，DOOM 型），
+   頁型別分母擴大；type6 真樣本仍 0 則維持實驗。
+"""
+import collections
+import hashlib
+import io
+import json
+import math
+import os
+import re
+import struct
+import sys
+import zipfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WS = os.path.expanduser("~/workspace/win16_decompiler")
+parse_ne_segments=_VB4R22.parse_ne_segments
+vb4_procedures=_VB4R22.vb4_procedures
+scan_controls=_VB4R22.scan_controls
+blob_bytes=_VB425.blob_bytes
+extract_string_literals=_VB425.extract_string_literals
+form_records=_VB425.form_records
+parse_dfm_binary=_TPDFM.parse_dfm_binary
+dfm_stats=_TPDFM.dfm_stats
+
+RT_RCDATA = 0x800A
+VB4_SAMPLE_DIR = "/tmp/vb4samples_r21/exe"
+
+
+def _load_r26():
+    """載入 r26 原型模組（descriptor 表 v2 / 合成 NE / 最小 DFM）。"""
+    import importlib.util
+    return _R26UNSOLVABLE
+    spec = importlib.util.spec_from_file_location("r26_unsolvable", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+# ---------------------------------------------------------- 1. VB4 事件尾文法 v2
+def parse_control_tail(stream):
+    """控件屬性流尾文法 v2（統計文法，語意推定明標）。
+
+    以最後一個 0xFF 為尾起點，三形：
+      len6: ff a <u32 v>              （r26 主型態為 v<256 子集；
+                                       4 例 v 為 0x1a34f/0x1a350 級）
+      len7: ff a b <u16 v> 00 00      （b 實證 ∈{2,3,5}）
+      len8: ff a b c <u8 v> 00 00 00  （實證 1 例）
+    a∈{1,2,3}。回傳 dict 或 None（不符文法）。a/b/v 語意未解，
+    不宣稱為事件索引（v 超出 stub 數為反證，見 measure）。
+    """
+    i = stream.rfind(0xFF)
+    if i < 0:
+        return None
+    tail = stream[i:]
+    if len(tail) < 6 or tail[1] not in (1, 2, 3):
+        return None
+    if len(tail) == 6:
+        return {"shape": "ff_a_u32", "a": tail[1], "b": None,
+                "value": struct.unpack_from("<I", tail, 2)[0],
+                "tail_len": 6}
+    if len(tail) == 7 and tail[5:] == b"\x00\x00":
+        return {"shape": "ff_a_b_u16_0000", "a": tail[1], "b": tail[2],
+                "value": struct.unpack_from("<H", tail, 3)[0],
+                "tail_len": 7}
+    if len(tail) == 8 and tail[5:] == b"\x00\x00\x00":
+        return {"shape": "ff_a_b_c_u8_000000", "a": tail[1],
+                "b": tail[2], "c": tail[3], "value": tail[4],
+                "tail_len": 8}
+    return None
+
+
+def vb4_tail_grammar_v2(data, stub_count=None):
+    """單檔控件尾文法量化。stream_len=0 者為 run 末筆（掃描器
+    邊界未知，構造上必然），與有尾可計者分開，不計文法失敗。"""
+    controls = scan_controls(data)
+    shapes, a_by_head = collections.Counter(), collections.defaultdict(
+        collections.Counter)
+    with_tail = parsed = r26_main = zero_stream = value_over = 0
+    values = []
+    for c in controls:
+        if c["stream_len"] == 0:
+            zero_stream += 1
+            continue
+        if c["stream_len"] < 6:
+            continue
+        with_tail += 1
+        st = c["file_off"] + 1 + 2 + len(c["name"]) + 1
+        stream = data[st:st + c["stream_len"]]
+        if stream[-6] == 0xFF and stream[-3:] == b"\x00\x00\x00":
+            r26_main += 1
+        t = parse_control_tail(stream)
+        if t is None:
+            shapes["unparsed"] += 1
+            continue
+        parsed += 1
+        shapes[t["shape"]] += 1
+        a_by_head[c["stream_head"][:4]][t["a"]] += 1
+        values.append(t["value"])
+        if stub_count is not None and t["value"] > stub_count:
+            value_over += 1
+    majority = sum(c.most_common(1)[0][1] for c in a_by_head.values())
+    return {
+        "controls": len(controls), "zero_stream_run_last": zero_stream,
+        "with_tail": with_tail, "r26_main_shape": r26_main,
+        "v2_parsed": parsed, "shapes": dict(shapes),
+        "a_by_head": {h: dict(c) for h, c in sorted(a_by_head.items())},
+        "a_majority_of_head": majority,
+        "value_min": min(values) if values else None,
+        "value_max": max(values) if values else None,
+        "value_over_stub_count": value_over if stub_count is not None
+        else None,
+        "note": "尾文法為統計型態；a/b/v 語意未解，v 非 stub 索引"
+                "（超出比例為證），不宣稱事件接線",
+    }
+
+
+# ---------------------------------------------------------- 2. VB4 opcode 分組
+def _token_stats(counter):
+    tot = sum(counter.values())
+    if not tot:
+        return {"tokens": 0, "distinct": 0, "entropy": 0.0,
+                "top10_coverage": 0.0, "top50_coverage": 0.0}
+    ent = -sum((v / tot) * math.log2(v / tot) for v in counter.values())
+    return {"tokens": tot, "distinct": len(counter),
+            "entropy": round(ent, 3),
+            "top10_coverage": round(
+                sum(v for _, v in counter.most_common(10)) / tot, 3),
+            "top50_coverage": round(
+                sum(v for _, v in counter.most_common(50)) / tot, 3)}
+
+
+def vb4_opcode_grouping(blobs, desc_entries=()):
+    """opcode 邊界/分組統計（不命名語意）。
+
+    偶偏移 word token vs 奇偏移（負對照）：distinct/熵/覆蓋差異
+    為 word 對齊證據。desc_entries=[(token,type),...] descriptor
+    表項與 blob word token 重疊率。"""
+    even, odd = collections.Counter(), collections.Counter()
+    heads, before, after = (collections.Counter() for _ in range(3))
+    anchors = slot_even = 0
+    slots = []
+    for blob in blobs:
+        for i in range(0, len(blob) - 1, 2):
+            even[blob[i] | (blob[i + 1] << 8)] += 1
+        for i in range(1, len(blob) - 1, 2):
+            odd[blob[i] | (blob[i + 1] << 8)] += 1
+        if len(blob) >= 2:
+            heads[blob[:2].hex()] += 1
+        lits, _cand, _rej = extract_string_literals(blob)
+        for lit in lits:
+            anchors += 1
+            slots.append(lit["slot"])
+            slot_even += lit["slot"] % 2 == 0
+            if lit["off"] >= 2:
+                before[blob[lit["off"] - 2:lit["off"]].hex()] += 1
+            j = lit["off"] + 10 + lit["len"] + (lit["len"] % 2)
+            if j + 1 < len(blob):
+                after[blob[j:j + 2].hex()] += 1
+    desc_tokens = set(t for t, _ty in desc_entries)
+    signed = [t - 65536 if t >= 32768 else t for t in desc_tokens]
+    return {
+        "blobs": len(blobs),
+        "empty_blobs": sum(1 for b in blobs if not b),
+        "blob_len_even": sum(1 for b in blobs if len(b) % 2 == 0),
+        "blob_bytes": sum(len(b) for b in blobs),
+        "even_offset_words": _token_stats(even),
+        "odd_offset_words_negative_control": _token_stats(odd),
+        "head_tokens_distinct": len(heads),
+        "head_top": heads.most_common(8),
+        "string_anchors": anchors,
+        "before_anchor_distinct": len(before),
+        "before_anchor_top": before.most_common(8),
+        "after_anchor_distinct": len(after),
+        "after_anchor_top": after.most_common(12),
+        "slot_distinct": len(set(slots)),
+        "slot_even": slot_even,
+        "slot_range": [min(slots), max(slots)] if slots else None,
+        "desc_entries": len(desc_entries),
+        "desc_token_distinct": len(desc_tokens),
+        "desc_type_dist": {str(k): v for k, v in sorted(
+            collections.Counter(ty for _t, ty in desc_entries).items())},
+        "desc_token_signed_range": [min(signed), max(signed)]
+        if signed else None,
+        "desc_token_even": sum(1 for t in desc_tokens if t % 2 == 0),
+        "desc_tokens_in_blob_words": sum(1 for t in desc_tokens
+                                         if t in even),
+        "desc_token_occurrence_coverage": round(
+            sum(even[t] for t in desc_tokens if t in even)
+            / max(1, sum(even.values())), 3),
+        "note": "分組/邊界統計證據；opcode 語意與 operand 長度未解，"
+                "不命名",
+    }
+
+
+# ---------------------------------------------------------- 3. DFM NE 資源定位 v2
+def _read_name(data, base, off):
+    """資源表內 length-prefixed 名稱；不合法回 None。"""
+    pos = base + off
+    if pos >= len(data):
+        return None
+    ln = data[pos]
+    if ln == 0 or ln > 64 or pos + 1 + ln > len(data):
+        return None
+    raw = data[pos + 1:pos + 1 + ln]
+    if not all(32 <= c < 127 for c in raw):
+        return None
+    return raw.decode("ascii")
+
+
+def scan_ne_resources_v2(data):
+    """NE 資源表驗證版解析。
+
+    r25 版在無資源表檔案（rsrc_off == resident_name_off，offset
+    指向 resident names）會誤讀出垃圾型別（如 BC.EXE shift=
+    16898、型別 0x4f44×9531）。v2：無表判定、shift 上限 16、
+    type ordinal ≤24 或 named offset 可解析、count 上限、
+    entry offset+length 不超出檔案。回傳 (resources, diag)。"""
+    diag = {"is_ne": False, "has_table": False, "shift": None,
+            "rejected_entries": 0, "named_types": [], "note": ""}
+    if len(data) < 0x40 or data[:2] != b"MZ":
+        return [], diag
+    ne = struct.unpack_from("<I", data, 0x3C)[0]
+    if ne + 64 > len(data) or data[ne:ne + 2] != b"NE":
+        return [], diag
+    diag["is_ne"] = True
+    rsrc_off = struct.unpack_from("<H", data, ne + 36)[0]
+    resname_off = struct.unpack_from("<H", data, ne + 38)[0]
+    if not rsrc_off or rsrc_off == resname_off:
+        diag["note"] = "無資源表（rsrc_off==resident_name_off 或 0）"
+        return [], diag
+    base = ne + rsrc_off
+    if base + 2 > len(data):
+        diag["note"] = "資源表 offset 超出檔案"
+        return [], diag
+    shift = struct.unpack_from("<H", data, base)[0]
+    diag["shift"] = shift
+    if shift > 16:
+        diag["note"] = "shift 異常（%d），拒絕誤讀" % shift
+        return [], diag
+    diag["has_table"] = True
+    out, pos = [], base + 2
+    while pos + 8 <= len(data):
+        type_id, count = struct.unpack_from("<HH", data, pos)
+        if type_id == 0:
+            break
+        pos += 8
+        if count == 0 or count > 8192:
+            diag["note"] = "group count 異常（%d），停止" % count
+            break
+        if type_id & 0x8000:
+            if (type_id & 0x7FFF) > 24:
+                diag["rejected_entries"] += count
+                pos += 12 * count
+                continue
+            type_name = None
+        else:
+            type_name = _read_name(data, base, type_id)
+            if type_name is None:
+                diag["rejected_entries"] += count
+                pos += 12 * count
+                continue
+            diag["named_types"].append(type_name)
+        for _ in range(count):
+            if pos + 12 > len(data):
+                diag["note"] = "entry 超出檔案，停止"
+                return out, diag
+            off_u, len_u, flags, res_id = struct.unpack_from(
+                "<HHHH", data, pos)
+            pos += 12
+            offset, length = off_u << shift, len_u << shift
+            if offset > len(data) or length > len(data):
+                diag["rejected_entries"] += 1
+                continue
+            id_name = None
+            if not (res_id & 0x8000):
+                id_name = _read_name(data, base, res_id)
+            out.append({"type_id": type_id, "type_name": type_name,
+                        "id": res_id, "id_name": id_name,
+                        "offset": offset, "length": length,
+                        "flags": flags})
+    return out, diag
+
+
+def extract_dfm_from_ne_v2(data):
+    """全資源型別找 DFM（不限 RT_RCDATA）：TPF0 在資源前 64
+    bytes 內（padding/prefix trim）即解析；另計 TPF0 全資源
+    出現次數供分母核對。"""
+    resources, diag = scan_ne_resources_v2(data)
+    found, tpf0_anywhere = [], 0
+    for r in resources:
+        blob = data[r["offset"]:r["offset"] + r["length"]]
+        tpf0_anywhere += blob.count(b"TPF0")
+        at = blob.find(b"TPF0", 0, 64)
+        if at < 0:
+            continue
+        root, consumed, note = parse_dfm_binary(blob[at:])
+        found.append({"type_id": r["type_id"],
+                      "type_name": r["type_name"], "id": r["id"],
+                      "id_name": r["id_name"], "tpf0_at": at,
+                      "consumed": consumed, "note": note,
+                      "stats": dfm_stats(root) if root else {}})
+    return {"resources": resources, "diag": diag, "dfm": found,
+            "tpf0_in_resources": tpf0_anywhere}
+
+
+# ---------------------------------------------------------- 4. LE/LX header 全掃
+def _le_header_at(data, hdr):
+    """驗證 hdr 處 LE/LX header；合法回傳 dict，否則 None。
+    欄位：byte/word order=0、level=0、cpu/os 合理、page_size
+    為 2 的冪、object/page table 在檔案內、page type ≤6 比例。"""
+    if hdr + 0xC8 > len(data) or data[hdr:hdr + 2] not in (b"LE", b"LX"):
+        return None
+    is_lx = data[hdr:hdr + 2] == b"LX"
+    if data[hdr + 2] != 0 or data[hdr + 3] != 0:
+        return None
+    level = struct.unpack_from("<I", data, hdr + 4)[0]
+    cpu, os_type = struct.unpack_from("<HH", data, hdr + 8)
+    page_count = struct.unpack_from("<I", data, hdr + 0x14)[0]
+    page_size = struct.unpack_from("<I", data, hdr + 0x28)[0]
+    obj_off = struct.unpack_from("<I", data, hdr + 0x40)[0]
+    obj_count = struct.unpack_from("<I", data, hdr + 0x44)[0]
+    page_tab_off = struct.unpack_from("<I", data, hdr + 0x48)[0]
+    if level != 0 or cpu not in (1, 2, 3, 4) or os_type not in (1, 2, 3, 4):
+        return None
+    if page_size not in (512, 1024, 2048, 4096, 8192, 16384, 32768,
+                         65536):
+        return None
+    if not (0 < page_count < 100000 and 0 < obj_count < 10000):
+        return None
+    entry = 8 if is_lx else 4
+    if hdr + obj_off + obj_count * 24 > len(data):
+        return None
+    if hdr + page_tab_off + page_count * entry > len(data):
+        return None
+    types = collections.Counter()
+    for i in range(page_count):
+        o = hdr + page_tab_off + i * entry
+        t = struct.unpack_from("<H", data, o + 6)[0] if is_lx \
+            else data[o + 3]
+        types[t] += 1
+    if any(t > 6 for t in types):
+        return None
+    return {"offset": hdr, "sig": "LX" if is_lx else "LE",
+            "cpu": cpu, "os": os_type, "page_size": page_size,
+            "page_count": page_count,
+            "page_types": {str(k): v for k, v in sorted(types.items())}}
+
+
+def find_le_lx_headers(data):
+    """找全部 LE/LX header：e_lfanew 指向者 + bound 形式全檔
+    欄位驗證搜尋（DOOM 型，r26 未計入分母）。去重。"""
+    found = {}
+    if len(data) >= 0x40 and data[:2] in (b"MZ", b"ZM"):
+        hdr = struct.unpack_from("<I", data, 0x3C)[0]
+        info = _le_header_at(data, hdr)
+        if info:
+            info["via"] = "e_lfanew"
+            found[hdr] = info
+    for sig in (b"LE", b"LX"):
+        i = 0
+        while True:
+            i = data.find(sig, i)
+            if i < 0:
+                break
+            if i not in found:
+                info = _le_header_at(data, i)
+                if info:
+                    info["via"] = "bound_scan"
+                    found[i] = info
+            i += 1
+    return [found[k] for k in sorted(found)]
+
+
+def build_minimal_le(page_types=(0, 6, 1), bound=False):
+    """自製最小 LE（合成，明標）：供 scanner 正對照。bound=True
+    時 e_lfanew 指向 DOS stub 區、header 藏在後段。"""
+    hdr_off = 0x80 if bound else 0x40
+    page_count = len(page_types)
+    obj_off, page_tab_off = 0xC8, 0xC8 + 24
+    total = hdr_off + page_tab_off + page_count * 4
+    out = bytearray(total)
+    out[0:2] = b"MZ"
+    struct.pack_into("<I", out, 0x3C, 0x40 if bound else hdr_off)
+    h = hdr_off
+    out[h:h + 2] = b"LE"
+    struct.pack_into("<HH", out, h + 8, 2, 1)          # cpu, os
+    struct.pack_into("<I", out, h + 0x14, page_count)
+    struct.pack_into("<I", out, h + 0x28, 4096)
+    struct.pack_into("<I", out, h + 0x40, obj_off)
+    struct.pack_into("<I", out, h + 0x44, 1)
+    struct.pack_into("<I", out, h + 0x48, page_tab_off)
+    for i, t in enumerate(page_types):
+        out[h + page_tab_off + i * 4 + 3] = t
+    return bytes(out)
+
+
+# ---------------------------------------------------------- 語料掃描
+_BINARY_RE = re.compile(r"\.(exe|dll|ocx|vbx|com|sys|drv|ovl)$", re.I)
+
+
+def iter_corpus():
+    """本地語料：samples 樹 binary + samples zip 成員 +
+    /tmp VB4 樣本目錄（若在）。逐一 yield (來源標籤, bytes)。"""
+    samples_root = os.path.join(WS, "samples")
+    for dirpath, _dirs, names in os.walk(samples_root):
+        if "_dl" in dirpath:
+            continue
+        for name in sorted(names):
+            path = os.path.join(dirpath, name)
+            try:
+                data = open(path, "rb").read()  # noqa: SIM115
+            except OSError:
+                continue
+            if name.lower().endswith(".zip"):
+                try:
+                    zf = zipfile.ZipFile(io.BytesIO(data))
+                except zipfile.BadZipFile:
+                    continue
+                for info in zf.infolist():
+                    if info.is_dir() or info.file_size > 64 * 1024 * 1024:
+                        continue
+                    if not _BINARY_RE.search(info.filename):
+                        continue
+                    try:
+                        blob = zf.read(info.filename)
+                    except Exception:  # noqa: BLE001
+                        continue
+                    yield ("zip:%s!%s" % (name, info.filename), blob)
+            elif _BINARY_RE.search(name):
+                yield ("samples:" + os.path.relpath(path, samples_root),
+                       data)
+    if os.path.isdir(VB4_SAMPLE_DIR):
+        for name in sorted(os.listdir(VB4_SAMPLE_DIR)):
+            if not re.search(r"\.(exe|dll|ocx|vbx)$", name, re.I):
+                continue
+            try:
+                data = open(os.path.join(VB4_SAMPLE_DIR, name),
+                            "rb").read()  # noqa: SIM115
+            except OSError:
+                continue
+            yield ("vb4tmp:" + name, data)
+
+
+def classify_mz(data):
+    if len(data) < 0x40 or data[:2] not in (b"MZ", b"ZM"):
+        return "non-MZ"
+    hdr = struct.unpack_from("<I", data, 0x3C)[0]
+    if hdr + 2 <= len(data) and data[hdr:hdr + 2] in (
+            b"NE", b"PE", b"LE", b"LX"):
+        return data[hdr:hdr + 2].decode()
+    return "MZ-dos/other"
+
+
+def measure_corpus():
+    """DFM NE + LE type6 語料全掃（同一遍）。PE 只計數明標拒絕。"""
+    kinds = collections.Counter()
+    hashes = set()
+    ne_files = ne_with_table = rcdata = named_type_groups = 0
+    rejected = tpf0_files = tpf0_resources = dfm_found = 0
+    le_headers, page_types = [], collections.Counter()
+    scanned = 0
+    for label, data in iter_corpus():
+        scanned += 1
+        hashes.add(hashlib.sha256(data).hexdigest())
+        kind = classify_mz(data)
+        kinds[kind] += 1
+        if b"TPF0" in data:
+            tpf0_files += 1
+        if kind == "NE":
+            ne_files += 1
+            res = extract_dfm_from_ne_v2(data)
+            if res["diag"]["has_table"]:
+                ne_with_table += 1
+            named_type_groups += len(res["diag"]["named_types"])
+            rejected += res["diag"]["rejected_entries"]
+            rcdata += sum(1 for r in res["resources"]
+                          if r["type_id"] == RT_RCDATA)
+            tpf0_resources += res["tpf0_in_resources"]
+            dfm_found += len(res["dfm"])
+        for info in find_le_lx_headers(data):
+            info = dict(info, source=label)
+            le_headers.append(info)
+            page_types.update({int(k): v for k, v in
+                               info["page_types"].items()})
+    return {
+        "files_scanned": scanned, "unique_contents": len(hashes),
+        "kinds": dict(kinds),
+        "pe_refused_count": kinds.get("PE", 0),
+        "dfm_ne": {
+            "ne_files": ne_files, "ne_with_resource_table": ne_with_table,
+            "rt_rcdata_resources": rcdata,
+            "named_type_groups": named_type_groups,
+            "rejected_entries": rejected,
+            "tpf0_in_files": tpf0_files,
+            "tpf0_in_ne_resources": tpf0_resources,
+            "dfm_extracted": dfm_found,
+            "degree": "實驗（驗證版資源定位+全型別搜尋；本地真樣本 "
+                      "0，Delphi 1 NE 真資源未驗證）"
+            if dfm_found == 0 else "實驗（真樣本已抽出，待逐項驗證）",
+        },
+        "le_type6": {
+            "headers_found": len(le_headers),
+            "headers": le_headers,
+            "page_types_total": {str(k): v for k, v in
+                                 sorted(page_types.items())},
+            "pages_total": sum(page_types.values()),
+            "type6_pages": page_types.get(6, 0),
+            "degree": "實驗（bound header 納入分母；type6 真樣本 0，"
+                      "未驗證）" if page_types.get(6, 0) == 0
+            else "實驗（type6 真樣本已定位，待解碼驗證）",
+        },
+    }
+
+
+def measure_vb4(sample_dir=VB4_SAMPLE_DIR):
+    """16 支真樣本：事件尾文法 v2 + opcode 分組（缺席明標）。"""
+    r26 = _load_r26()
+    results_path = os.path.join(WS, "reports/round22_vb4/results.json")
+    samples = json.load(open(results_path, encoding="utf-8"))["samples"]
+    agg = {"samples_total": len(samples), "samples_present": 0,
+           "controls": 0, "zero_stream_run_last": 0, "with_tail": 0,
+           "r26_main_shape": 0, "v2_parsed": 0, "shapes": {},
+           "a_majority_of_head": 0, "value_over_stub_count": 0,
+           "stub_groups": 0, "form_records": 0, "per_sample": {}}
+    shapes = collections.Counter()
+    blobs, desc_entries = [], []
+    for s in samples:
+        path = os.path.join(sample_dir, s["file"])
+        if not os.path.exists(path):
+            agg["per_sample"][s["file"]] = "skipped: sample missing"
+            continue
+        data = open(path, "rb").read()  # noqa: SIM115
+        segs = parse_ne_segments(data)
+        procs = vb4_procedures(data)
+        agg["samples_present"] += 1
+        tail = vb4_tail_grammar_v2(data, stub_count=len(procs))
+        for key in ("controls", "zero_stream_run_last", "with_tail",
+                    "r26_main_shape", "v2_parsed", "a_majority_of_head",
+                    "value_over_stub_count"):
+            agg[key] += tail[key]
+        shapes.update(tail["shapes"])
+        groups = len(set(p["group"] for p in procs))
+        forms = len(form_records(data, segs))
+        agg["stub_groups"] += groups
+        agg["form_records"] += forms
+        agg["per_sample"][s["file"]] = {
+            "stubs": len(procs), "groups": groups, "forms": forms,
+            "controls": tail["controls"], "with_tail": tail["with_tail"],
+            "v2_parsed": tail["v2_parsed"]}
+        for p in procs:
+            if not p["descriptor"]:
+                continue
+            blobs.append(blob_bytes(data, segs, p["descriptor"]))
+            t = r26.vb4_descriptor_table_v2(data, segs, p["descriptor"])
+            if t.get("valid"):
+                desc_entries += [(e["token"], e["type"])
+                                 for e in t["entries"]]
+    agg["shapes"] = dict(shapes)
+    agg["opcode_grouping"] = vb4_opcode_grouping(blobs, desc_entries)
+    agg["degree"] = {
+        "event_wiring": "僅偵測（尾文法 v2 覆蓋擴大+a 類別相關；"
+                        "索引語意未解，不猜名）",
+        "opcode_semantics": "未支援（word 對齊/分組證據強化；"
+                            "語意不命名）",
+    }
+    return agg
+
+
+def measure_all():
+    return {"round": 27, "prototype": "C_完全不能解項",
+            "vb4": measure_vb4(), "corpus": measure_corpus()}
+
+
+if __name__ == "__main__":
+    result = measure_all()
+    out_path = os.path.join(HERE, "量化_unsolvable.json")
+    with open(out_path, "w", encoding="utf-8") as fh:
+        json.dump(result, fh, ensure_ascii=False, indent=1, default=str)
+    v, c = result["vb4"], result["corpus"]
+    print("wrote", out_path)
+    print("VB4 samples", v["samples_present"], "/", v["samples_total"],
+          "tail v2", v["v2_parsed"], "/", v["with_tail"],
+          "r26 main", v["r26_main_shape"],
+          "zero-stream", v["zero_stream_run_last"])
+    print("opcode even/odd distinct",
+          v["opcode_grouping"]["even_offset_words"]["distinct"],
+          v["opcode_grouping"]["odd_offset_words_negative_control"]
+          ["distinct"])
+    print("DFM NE", c["dfm_ne"]["dfm_extracted"], "ne", c["dfm_ne"]
+          ["ne_files"], "rcdata", c["dfm_ne"]["rt_rcdata_resources"])
+    print("LE headers", c["le_type6"]["headers_found"], "pages",
+          c["le_type6"]["pages_total"], "type6",
+          c["le_type6"]["type6_pages"])
+'''
+
+_R27_CACHE = None
+_R27_STATS = collections.Counter()
+_R27_CPU_INSTALLED = False
+
+def _r27_load():
+    global _R27_CACHE
+    if _R27_CACHE is not None: return _R27_CACHE
+    import types as _types
+    def _mk(name, code, extra=None):
+        mod = _types.ModuleType(name)
+        mod.__dict__["__file__"] = "<win16_decompiler:%s>" % name
+        if extra: mod.__dict__.update(extra)
+        exec(compile(code, mod.__dict__["__file__"], "exec"), mod.__dict__)
+        return mod
+    cpu = _mk("_r27_cpu", _R27_SRC_CPU)
+    goto = _mk("_r27_goto", _R27_SRC_GOTO,
+               {"_GOTO22": _r22_load()["goto"], "_GOTO24": _r24_load()["goto"]})
+    queue = _mk("_r27_queue", _R27_SRC_QUEUE)
+    unsolvable = _mk("_r27_unsolvable", _R27_SRC_UNSOLVABLE,
+                     {"_VB4R22": _r22_load()["vb4"],
+                      "_VB425": _r25_load()["vb4"],
+                      "_TPDFM": _r22_load()["tp"],
+                      "_R26UNSOLVABLE": _r26_load()["unsolvable"]})
+    _R27_CACHE = {"cpu": cpu, "goto": goto, "queue": queue,
+                  "unsolvable": unsolvable}
+    return _R27_CACHE
+
+def _r27_ensure_cpu():
+    global _R27_CPU_INSTALLED
+    if _R27_CPU_INSTALLED: return
+    _R27_CPU_INSTALLED = True
+    try:
+        _r27_load()["cpu"].install(sys.modules[__name__])
+        _R27_STATS["cpu_installed"] += 1
+    except Exception:
+        _R27_STATS["cpu_install_error"] += 1
+
+# Round28 整合（真結構化/switch v4/強型別2/CPU/不能解項證據）
+
+_R28_SRC_CPU = r'''#!/usr/bin/env python3
+"""Win16 反編譯器第二十八輪 D 路原型：CPU 優化（不改主程式）。
+
+背景（第二十七輪整合後）：30 檔 goto 1,660、CPU process_time
+746.9 秒。r27 已做 Parsed/metrics/unique/audit exact 快取、r25
+simplify memo、plan 預篩、flag22 batch、exhausted 節流、deadline。
+本輪在其上找「輸出逐字不變」的進一步熱點（instrument28 量測
+JAZZ，見報告）：
+
+招式（install(m) monkeypatch，整合時內嵌命名空間同 r22-r27 模式；
+install 必須在第一次 emit 前呼叫，內部先捕捉原版類別/函式再
+觸發 _r27_ensure_cpu()，之後以快版覆蓋 r27 的包裝）：
+1. _b4_strip：原版無快取無預篩，每行兩次 regex sub。改預篩
+   （無 '"' 且無 '/*' 直接回傳）+ lru_cache。純函式，逐字不變。
+2. _r18 護欄四函式（unique_sets/goto_count/missing_count/
+   orphan_bc）：每 stage 對 snap/trial 重算，snap 常為上一 stage
+   的 trial。改 tuple(lines) 鍵 bounded 快取（>=80 行、總行數
+   上限同 r27 300 萬），set 回傳副本。逐字不變。
+3. g25.metrics 快版：原版 join 全文 + DOTALL 剝註解 + 三趟
+   regex match + empty_if 的 next() 線性掃描。改逐行預篩計數
+   + 反向 next-nonempty 預算；註解跨行不平衡時退回原版演算法
+   （逐行平衡檢查保證與全文 DOTALL 結果相同）。自帶 bounded
+   快取取代 r27 包裝。逐字不變。
+4. Parsed 快版 __init__：原版 stripped/brace/labels/incoming/
+   meaningful 五趟掃描，改單趟合併 + local 變數；子類別繼承
+   原版其餘方法（stack_of/_classify_open 等不動）。自帶 bounded
+   快取取代 r27 包裝（語意同 r27：tuple 鍵、>=80 行、副本）。
+   欄位逐一與原版對照測試。逐字不變。
+5. _cheap_metrics/_orphan_bc_parsed/audit 快版：orphan 原版每
+   break/continue 行 stack_of() 走 parent 鏈建 kinds list，改
+   預算每 frame 的 ancestor 旗標 O(1) 查；_metrics 的
+   goto/missing/brace 三趟合一趟。audit/_cheap 自帶快取取代
+   r27 包裝（_cheap 以 Parsed 物件 id、audit 以 tuple 鍵）。
+   逐字不變。
+
+6. （已移除，負結果明標）pass memo：instrument 量測最大單一
+   pass _goto_phi_pass 44.3 秒/1111 次（JAZZ），曾對 phi/env/
+   dead/structure/r19/r21/g22/g23/g24/simplify_fast/backward
+   11 支做 tuple(lines) memo（deadline bypass、stats delta
+   重播），JAZZ 實測命中幾乎為 0（僅 structure 2 次，phi
+   miss 324/env 380/dead 375/g24 269 等），輸入不重複，
+   tuple 鍵開銷為淨成本，已移除不整合。phi 本體熱點需
+   子 pass instrument 另找 exact 招式（見報告建議）。
+
+deadline 負載相關：本輪不改 deadline 語意（見報告分析與建議：
+process_time 本身已與牆鐘負載脫鉤，殘餘變異來自 step 邊界與
+快取/記憶體競爭；確定性 work-budget 方案列整合建議、未實作，
+因會改變大函式接受集合、需全量 goto 驗證）。
+
+樣本只靜態分析、絕不執行；無樣本專用模板。
+"""
+import collections
+import functools
+import re
+
+STATS = collections.Counter()
+_INSTALLED = False
+_BRACE_RE = re.compile(r"[{}]")
+_COMMENT_RE = re.compile(r"/\*.*?\*/")
+
+
+class _BoundedCache:
+    """同 r27：tuple(lines) 鍵、總行數上限、超限全清。"""
+
+    def __init__(self, max_total_lines=3_000_000, min_lines=80):
+        self.cache = {}
+        self.total = 0
+        self.max_total = max_total_lines
+        self.min_lines = min_lines
+
+    def get(self, lines):
+        if len(lines) < self.min_lines:
+            return None, None
+        key = tuple(lines)
+        return key, self.cache.get(key)
+
+    def put(self, key, lines_len, value):
+        if key is None:
+            return
+        if self.total + lines_len > self.max_total:
+            self.cache.clear()
+            self.total = 0
+            STATS["cache_cleared"] += 1
+        self.cache[key] = value
+        self.total += lines_len
+
+
+def _mods(m):
+    g22 = m._r22_load()["goto"]
+    g23 = m._r23_load()["goto"]
+    g24 = m._r24_load()["goto"]
+    g25 = m._r25_load()["goto"]
+    g26 = m._r26_load()["goto"]
+    mods = []
+    for mod in (g22, g23, g24, g25, g26,
+                getattr(g23, "goto22", None),
+                getattr(g24, "goto22", None),
+                getattr(g25, "goto22", None),
+                getattr(g26, "goto22", None),
+                getattr(g26, "goto23", None),
+                getattr(g26, "goto24", None),
+                getattr(g26, "goto25", None)):
+        if mod is not None and all(mod is not x for x in mods):
+            mods.append(mod)
+    return g22, g23, g24, g25, g26, mods
+
+
+def _replace(mods, attr, old_values, new):
+    n = 0
+    for mod in mods:
+        cur = getattr(mod, attr, None)
+        if cur is not None and any(cur is o for o in old_values):
+            setattr(mod, attr, new)
+            n += 1
+    return n
+
+
+# ------------------------------------------------------------------
+# 3. metrics 快版（原版演算法見主程式 g25.metrics，逐項對照）
+# ------------------------------------------------------------------
+def _make_fast_metrics(g22, g25):
+    goto_ref_re = g25.GOTO_REF_RE
+    decl_re = g25.DECL_RE
+    wrap_re = g25.WRAP_RE
+    cpu_flag_re = g25.CPU_FLAG_RE
+    strip_code = g22.strip_code  # r27 已 lru
+    empty_head_re = re.compile(r"(?:}\s*else\s+)?(if|while|for)\s*\(")
+
+    def metrics_orig(lines):
+        txt = "\n".join(lines)
+        stripped = re.sub(r"/\*.*?\*/", "", txt, flags=re.S)
+        st = [strip_code(l).strip() for l in lines]
+        empty = 0
+        for i, s in enumerate(st):
+            if empty_head_re.match(s) and s.endswith("{"):
+                nxt = next((t for t in st[i + 1:] if t), "")
+                if nxt == "}":
+                    empty += 1
+        return {
+            "goto": len(goto_ref_re.findall(stripped)),
+            "lines": len(lines),
+            "flag_decl": sum(1 for l in lines if decl_re.match(l)),
+            "flag_placeholder": len(cpu_flag_re.findall(txt)),
+            "empty_if": empty,
+            "wrap": sum(1 for l in lines if wrap_re.match(l)),
+        }
+
+    def metrics_fast(lines):
+        goto = decl = ph = wrap = 0
+        st = []
+        for l in lines:
+            # 註解平衡檢查：不平衡（跨行註解）退回原版
+            if "/*" in l or "*/" in l:
+                depth = 0
+                i = 0
+                while True:
+                    a = l.find("/*", i)
+                    b = l.find("*/", i)
+                    if a < 0 and b < 0:
+                        break
+                    if b >= 0 and (a < 0 or b < a):
+                        depth -= 1
+                        if depth < 0:
+                            STATS["metrics_fallback"] += 1
+                            return metrics_orig(lines)
+                        i = b + 2
+                    else:
+                        depth += 1
+                        i = a + 2
+                if depth != 0:
+                    STATS["metrics_fallback"] += 1
+                    return metrics_orig(lines)
+                s = _COMMENT_RE.sub("", l)
+            else:
+                s = l
+            if "goto" in s:
+                goto += len(goto_ref_re.findall(s))
+            if "int _r" in l and decl_re.match(l):
+                decl += 1
+            if "if (!" in l and wrap_re.match(l):
+                wrap += 1
+            if "_flag" in l or "_at_cmp" in l:
+                ph += len(cpu_flag_re.findall(l))
+            st.append(strip_code(l).strip())
+        # empty_if：反向預算 next-nonempty
+        empty = 0
+        nxt = ""
+        for i in range(len(st) - 1, -1, -1):
+            s = st[i]
+            if s.endswith("{") and empty_head_re.match(s) and nxt == "}":
+                empty += 1
+            if s:
+                nxt = s
+        return {"goto": goto, "lines": len(lines), "flag_decl": decl,
+                "flag_placeholder": ph, "empty_if": empty, "wrap": wrap}
+
+    cache = _BoundedCache()
+
+    def metrics_cached(lines):
+        key, hit = cache.get(lines)
+        if hit is not None:
+            STATS["metrics_hit"] += 1
+            return dict(hit)
+        out = metrics_fast(lines)
+        if key is not None:
+            cache.put(key, len(lines), out)
+        return dict(out)
+
+    metrics_cached._fast = metrics_fast
+    metrics_cached._orig = metrics_orig
+    return metrics_cached
+
+
+# ------------------------------------------------------------------
+# 4. Parsed 快版
+# ------------------------------------------------------------------
+def _make_fast_parsed(orig_parsed, g22):
+    label_re = g22.LABEL_RE
+    goto_any_re = g22.GOTO_ANY_RE
+    frame_cls = g22.Frame
+
+    class FastParsed(orig_parsed):
+        __slots__ = ()
+
+        def __init__(self, lines):
+            strip_code = g22.strip_code
+            self.lines = lines
+            stripped = []
+            frames = []
+            stmt_end = {}
+            depth_at = []
+            top_at = []
+            labels = {}
+            incoming = collections.Counter()
+            meaningful_prefix = [0]
+            stack = []
+            pending_else_stmt = None
+            next_stmt = 0
+            classify = self._classify_open
+            mp = 0
+            for i, line in enumerate(lines):
+                s = strip_code(line)
+                stripped.append(s)
+                depth_at.append(len(stack))
+                top_at.append(stack[-1] if stack else None)
+                if "L_" in line:
+                    mm = label_re.match(line)
+                    if mm and mm.group(1) not in labels:
+                        labels[mm.group(1)] = i
+                if "goto" in s:
+                    incoming.update(goto_any_re.findall(s))
+                t = line.strip()
+                if t and not t.startswith("/*"):
+                    mp += 1
+                meaningful_prefix.append(mp)
+                if "{" not in s and "}" not in s:
+                    continue
+                seg_start = 0
+                for m in _BRACE_RE.finditer(s):
+                    pos = m.start()
+                    if m.group(0) == "{":
+                        seg = s[seg_start:pos]
+                        next_stmt += 1
+                        kind, cond, stmt = classify(
+                            seg, stack, pending_else_stmt, next_stmt)
+                        pending_else_stmt = None
+                        fr = frame_cls(len(frames), kind, i, stmt,
+                                       seg.strip(), cond,
+                                       stack[-1] if stack else None)
+                        frames.append(fr)
+                        stack.append(fr.fid)
+                    else:
+                        if stack:
+                            fr = frames[stack.pop()]
+                            fr.close_i = i
+                            stmt_end[fr.stmt_id] = i
+                            rest = s[pos + 1:].strip()
+                            if rest.startswith("else") and \
+                                    fr.kind in ("if", "else"):
+                                pending_else_stmt = fr.stmt_id
+                    seg_start = pos + 1
+            self.stripped = stripped
+            self.frames = frames
+            self.stmt_end = stmt_end
+            self.depth_at = depth_at
+            self.top_at = top_at
+            self.final_depth = len(stack)
+            self.labels = labels
+            self.incoming = incoming
+            self._meaningful_prefix = meaningful_prefix
+            self._joined = None
+            self.stmt_chains = {}
+            self.frame_by_open = {}
+            for fr in frames:
+                self.stmt_chains.setdefault(fr.stmt_id, []).append(fr)
+                self.frame_by_open.setdefault(fr.open_i, []).append(fr)
+
+    cache = _BoundedCache()
+
+    def parsed_cached(lines):
+        key, hit = cache.get(lines)
+        if hit is not None:
+            STATS["parsed_hit"] += 1
+            return hit
+        obj = FastParsed(list(lines))
+        if key is not None:
+            cache.put(key, len(lines), obj)
+            STATS["parsed_miss"] += 1
+        return obj
+
+    parsed_cached._cls = FastParsed
+    return parsed_cached
+
+
+# ------------------------------------------------------------------
+# 5. orphan / cheap / audit 快版
+# ------------------------------------------------------------------
+def _orphan_fast(parsed, bc_re):
+    # 先收集 bc 行；無 bc 直接 0，不預算 ancestor（微基準證實
+    # 無條件預算 O(frames) 反而比原版慢）。ancestor 陣列掛在
+    # parsed 物件上快取（Parsed 經快取共享、只讀，安全）。
+    bc = []
+    for i, s in enumerate(parsed.stripped):
+        if "break;" in s or "continue;" in s:
+            bc.append((i, bc_re.findall(s)))
+    if not bc:
+        return 0
+    anc = getattr(parsed, "_r28_anc", None)
+    if anc is None:
+        frames = parsed.frames
+        anc_break = [False] * len(frames)
+        anc_cont = [False] * len(frames)
+        for fr in frames:
+            p = fr.parent
+            anc_break[fr.fid] = fr.kind in ("loop", "do", "switch") or \
+                (p is not None and anc_break[p])
+            anc_cont[fr.fid] = fr.kind in ("loop", "do") or \
+                (p is not None and anc_cont[p])
+        anc = (anc_break, anc_cont)
+        try:
+            parsed._r28_anc = anc
+        except Exception:
+            pass
+    anc_break, anc_cont = anc
+    n = 0
+    top_at = parsed.top_at
+    for i, kinds in bc:
+        top = top_at[i]
+        for kind in kinds:
+            if kind == "break":
+                if top is None or not anc_break[top]:
+                    n += 1
+            elif top is None or not anc_cont[top]:
+                n += 1
+    return n
+
+
+def install(m):
+    """monkeypatch 主程式模組 m。回傳 STATS。重複 install 為 no-op。
+    必須在第一次 emit 前呼叫（捕捉原版 Parsed 類別）。"""
+    global _INSTALLED
+    if _INSTALLED:
+        return STATS
+    g22, g23, g24, g25, g26, mods = _mods(m)
+    orig_parsed = g22.Parsed
+    orig_metrics = g25.metrics
+    orig_audit = g22.audit
+    orig_cheap = g22._cheap_metrics
+    orig_orphan = g22._orphan_bc_parsed
+    # 觸發 r27 CPU install（快取/fast incremental），之後覆蓋其包裝
+    m._r27_ensure_cpu()
+    r27_parsed = g22.Parsed
+    r27_metrics = g25.metrics
+    r27_audit = g22.audit
+    r27_cheap = g22._cheap_metrics
+
+    # 1. _b4_strip 預篩 + lru
+    orig_b4 = m._b4_strip
+
+    @functools.lru_cache(maxsize=262144)
+    def b4_strip_fast(line):
+        if '"' not in line and "/*" not in line:
+            return line
+        return orig_b4(line)
+
+    m._b4_strip = b4_strip_fast
+    STATS["install_b4_strip"] += 1
+
+    # 2. _r18 護欄四函式快取
+    def cached_lines_fn(orig, name, copy_fn):
+        cache = _BoundedCache()
+
+        def wrapped(lines):
+            key, hit = cache.get(lines)
+            if hit is not None:
+                STATS[name + "_hit"] += 1
+                return copy_fn(hit)
+            out = orig(lines)
+            if key is not None:
+                cache.put(key, len(lines), out)
+                STATS[name + "_miss"] += 1
+            return copy_fn(out)
+
+        return wrapped
+
+    def copy_unique(t):
+        return (set(t[0]), set(t[1]), set(t[2]))
+
+    m._r18_unique_sets = cached_lines_fn(
+        m._r18_unique_sets, "r18_unique", copy_unique)
+    m._r18_goto_count = cached_lines_fn(
+        m._r18_goto_count, "r18_goto", lambda x: x)
+    m._r18_missing_count = cached_lines_fn(
+        m._r18_missing_count, "r18_missing", lambda x: x)
+    m._r18_orphan_bc = cached_lines_fn(
+        m._r18_orphan_bc, "r18_orphan", lambda x: x)
+
+    # 3. metrics 快版
+    fast_metrics = _make_fast_metrics(g22, g25)
+    STATS["install_metrics"] += _replace(
+        mods, "metrics", [orig_metrics, r27_metrics], fast_metrics)
+    g25.metrics = fast_metrics
+
+    # 4. Parsed 快版（原版類別可得時）
+    if isinstance(orig_parsed, type):
+        fast_parsed = _make_fast_parsed(orig_parsed, g22)
+        STATS["install_parsed"] += _replace(
+            mods, "Parsed", [orig_parsed, r27_parsed], fast_parsed)
+        g22.Parsed = fast_parsed
+    else:
+        STATS["parsed_skipped_already_wrapped"] += 1
+        fast_parsed = r27_parsed
+
+    # 5. orphan/cheap/audit 快版
+    bc_re = g22.BC_RE
+    goto_any_re = g22.GOTO_ANY_RE
+
+    def orphan_fast(parsed):
+        return _orphan_fast(parsed, bc_re)
+
+    g22._orphan_bc_parsed = orphan_fast
+    STATS["install_orphan"] += 1
+
+    cheap_cache = {}
+
+    def cheap_fast(parsed):
+        hit = cheap_cache.get(id(parsed))
+        if hit is not None and hit[0] is parsed:
+            STATS["cheap_hit"] += 1
+            return dict(hit[1])
+        goto = missing = brace = 0
+        labels = parsed.labels
+        for s in parsed.stripped:
+            if "goto" in s:
+                for t in goto_any_re.findall(s):
+                    goto += 1
+                    if t not in labels:
+                        missing += 1
+            if "{" in s or "}" in s:
+                brace += s.count("{") - s.count("}")
+        out = {"goto": goto, "missing": missing,
+               "orphan": orphan_fast(parsed), "brace_balance": brace}
+        if len(cheap_cache) >= 4096:
+            cheap_cache.clear()
+        cheap_cache[id(parsed)] = (parsed, out)
+        return dict(out)
+
+    STATS["install_cheap"] += _replace(
+        mods, "_cheap_metrics", [orig_cheap, r27_cheap], cheap_fast)
+    g22._cheap_metrics = cheap_fast
+
+    unique_sets = g22.unique_sets  # r27 快取版保留
+
+    def metrics_full(lines):
+        parsed = g22.Parsed(lines)
+        callees, strings, cases = unique_sets(lines)
+        goto = missing = brace = 0
+        labels = parsed.labels
+        for s in parsed.stripped:
+            if "goto" in s:
+                for t in goto_any_re.findall(s):
+                    goto += 1
+                    if t not in labels:
+                        missing += 1
+            if "{" in s or "}" in s:
+                brace += s.count("{") - s.count("}")
+        return {"goto": goto, "callees": callees, "strings": strings,
+                "cases": cases, "orphan": orphan_fast(parsed),
+                "missing": missing, "brace_balance": brace}
+
+    audit_cache = _BoundedCache()
+
+    def audit_fast(before, after):
+        # 以 (before, after) 雙鍵快取：key 存 before tuple，
+        # 值含 after tuple 驗證
+        if len(before) >= 80 and len(after) >= 80:
+            key = (tuple(before), tuple(after))
+            hit = audit_cache.cache.get(key)
+            if hit is not None:
+                STATS["audit_hit"] += 1
+                return dict(hit)
+        else:
+            key = None
+        b, a = metrics_full(before), metrics_full(after)
+        out = {
+            "goto_before": b["goto"], "goto_after": a["goto"],
+            "callee_lost": sorted(b["callees"] - a["callees"]),
+            "string_lost": sorted(b["strings"] - a["strings"]),
+            "case_lost": sorted(b["cases"] - a["cases"]),
+            "orphan_before": b["orphan"], "orphan_after": a["orphan"],
+            "missing_before": b["missing"],
+            "missing_after": a["missing"],
+            "brace_balance_before": b["brace_balance"],
+            "brace_balance_after": a["brace_balance"],
+        }
+        if key is not None:
+            audit_cache.put(key, len(before) + len(after), out)
+        return dict(out)
+
+    STATS["install_audit"] += _replace(
+        mods, "audit", [orig_audit, r27_audit], audit_fast)
+    g22.audit = audit_fast
+
+    _INSTALLED = True
+    return STATS
+'''
+
+_R28_SRC_GOTO = r'''#!/usr/bin/env python3
+"""Win16 反編譯器第二十八輪 A 路原型：backward 殘餘真結構化新招。
+
+只做原型與量化，不改主程式 work/win16_decompiler.py，不打包、
+不上 GitHub。樣本只靜態分析、絕不執行；無樣本專用模板；
+不新增 flag 物化（bc_goto_net 為可選非真結構化招，預設關、
+分開計）；淨 goto 減少且真遺失 0 才套用（單步 batch guard＋
+整函式 audit guard，同 r27 口徑）。
+
+背景：r27 最終輸出 goto 1,660；r27 pass 重跑殘餘 reject
+tail_chain 117、seg_too_big（S>12）86、crossed_loop 134、
+bc_capture 34、entered_loop_iter 11、seg_bc 17、seg_label 13
+（最終輪嘗試次數、非互斥）。本原型在 r27 proto 之上加新招，
+量測口徑為 r27 ours_out 最終輸出 proxy（管線中段形狀不同、
+明標），主增量以 r27 重跑＋B1（r26）之後再套 r28 計，
+避免重計既有招收益。
+
+新招（真結構化，不新增旗標）：
+  1. chain_dup_loop / chain_dup_exit：tail_chain 形狀不再只複製
+     標籤尾段 S，而是複製複合尾段 T = S + R_k + ... + R_1
+     （R_m 為 entered[m] stmt 結束至 entered[m-1] close 之間的
+     外層尾段，S fallthrough 原本依序執行 R 鏈後落 X）。
+     while(1) 包裹 X 區、goto 站改 if (cond) { T 複本;
+     continue; }；exit 形狀（entered stmt 延伸到 goto 之下、
+     fallthrough 直達其結尾後）就地複製 T 不包裹。
+     S 以無條件 return 結尾時截斷 S（其後死碼不複製，
+     seg_truncate 子計）；S 內 break entered[m]（m>=1）展開為
+     { R_m..R_1 複本; continue; }（break_continuation 子計，
+     僅無 entered loop 時）；複本內標籤一律改名（label_rename
+     子計，外部 goto 仍指原標籤、複本內 goto 指改名標籤），
+     複本內 goto 外部標籤拒絕（複製會新增 goto、淨不減）。
+  2. loop_replay_loop / loop_replay_exit：entered 鏈恰含一個
+     loop/do（entered_loop_iter 形狀）。複本重演 entered 迴圈：
+     第一趟 FirstPass = S + R_k..R_{m+1}（m 為迴圈位置），
+     之後 replica 迴圈 while(1){ incr; if (!(cond)) break;
+     Pre_m; Full_{m+1} 複本; R_{m+1} }（m==k 時 Full 退化為
+     S 複本；while/do 形狀 incr 空、cond 取 header/close 行），
+     再接 R_m..R_1 後 continue 包裹迴圈（exit 形狀不包裹）。
+     FirstPass 內 break 迴圈以 do{...}while(0) 包裹承接；
+     FirstPass 內 continue 迴圈拒絕（無法跳到 replica 檢查點），
+     唯 m==k 且 S 含 continue 迴圈時改 rotating 形狀
+     while(1){ S; incr; if (!(cond)) break; Pre_k; }，
+     continue 展開為 { incr; if (!(cond)) break; Pre_k;
+     continue; }。Full 複本含標籤改名、含外部 goto 拒絕；
+     replica 內 break/continue 迴圈目標即 replica、語意保留。
+     entered 含 >=2 個 loop/do 拒絕（multi_loop，明標未做
+     巢狀 replay）。
+  3. restart_inf_break：標籤 stack 為 goto stack 前綴、crossed
+     全為無限迴圈（while(1)/for(;;)/do-while(1)、無既有 break
+     目標、無 switch、迴圈皆位於順序位置）。while(1) 包裹
+     [標籤後, crossed[0] stmt 結束後)，goto 改 break（出最內
+     crossed 迴圈），各 crossed 迴圈 stmt 後插入 break 鏈、
+     crossed[0] 後插入 continue 包裹（正常路徑進入無限迴圈
+     永不 fallthrough，插入 bc 僅 converted break 可達，
+     落回標籤後重演 A 段與迴圈）。一般 crossed loop 的
+     restart_wrap（goto 改 continue）語意錯誤不做：continue
+     目標為 crossed 內層迴圈而非包裹迴圈（cc 對照證偽，
+     明標）；do/for/while A 大形狀仍需 A 複製（adup）或 flag。
+  4. crossed_inf_break：jump-into 且 goto 在 crossed 無限迴圈
+     F（while(1)/for(;;)/do-while(1)，innermost breakable、
+     位於 common 層、無既有 break 目標 F）內。包裹 X 區，
+     goto 站改 { T 複本; break; }（break 出 F），F stmt 結束後
+     插入 continue;（正常路徑進入 F 後永不 fallthrough、
+     該 continue 僅 converted break 可達，落回 X 起點）。
+  5. exit_else_dup：entered stmt 延伸到 goto 之下且 goto 後
+     fallthrough suffix 非空但小且乾淨（tail_dup_exit
+     not_tailpos 形狀）。goto 站改 if (cond) { T 複本; }
+     else { suffix 複本; } 並移除原 suffix 行（suffix 無
+     標籤/case/goto/bc、宣告不外溢才可搬移）。
+  6. tail_bc 放寬（子計 tail_bc_sites）：包裹區 bc 被新迴圈
+     捕獲時，若捕獲 bc 全為 continue->common loop/do 或
+     break->common switch，且包裹 break_pos 至該 frame close
+     之間 fallthrough 乾淨（僅 close/else/標籤/註解），則
+     包裹 break 落 break_pos 後 fallthrough 至 frame 結尾，
+     語意等價原 continue（for 增量照常）/break switch，
+     放行包裹。break->common loop 不放行（fallthrough 會
+     迭代而非離開）。
+  7. bc_goto_net（可選、預設關、非真結構化分開計）：包裹區
+     捕獲 bc 改 goto 新標籤（break 標籤放 frame stmt 後、
+     continue 標籤放 loop close 前），站數 > bc 數淨減少
+     才套用。新標籤 L_<hex> 形狀使 goto 計數誠實。
+
+護欄（逐招，stats reject_* 計最終輪殘餘嘗試、非互斥）：
+複合段逐段 brace 平衡/深度/case 歸屬/else 跨界檢查；宣告
+scope（複本宣告在 entered stmt 後被用、outside 宣告被複本
+使用、replica 宣告被 replica 後段使用）拒絕；包裹區 bc
+捕獲（tail_bc 放寬除外）/case 屬 common switch/宣告外溢
+拒絕；插入點不切 if-else 鏈；標籤移除不暴露 empty-if；
+行數預算 lines_delta <= max_lines_per_goto x 淨減少；
+batch 套用不衝突 plan（同 target/span 重疊留待下一輪），
+整批 audit（goto 嚴格減少、唯一 callee/字串/case 真遺失 0、
+orphan/missing 不增、brace 平衡）不過退單一最佳、再不過
+停止；整函式 audit 不過還原。deadline 輪間檢查。
+
+評估後不做（明標）：entered >=2 loop 巢狀 replay；
+cond-oracle wrap（分母 3-7）；S 大且無截斷點者大複製
+（max_dup 預算外）；crossed switch break 形狀（break 後
+正常路徑可達、無法區分）；missing label 文字層無落點。
+"""
+import bisect
+import collections
+import os
+import re
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+goto22 = _GOTO22
+goto24 = _GOTO24
+_pg27 = _PG27
+
+Parsed = goto22.Parsed
+audit = goto22.audit
+
+TRUE_KINDS = ("chain_dup_loop", "chain_dup_exit",
+              "loop_replay_loop", "loop_replay_exit",
+              "restart_inf_break", "crossed_inf_break",
+              "exit_else_dup")
+OPTIONAL_KINDS = ("bc_goto_net",)
+
+_bc_events = _pg27._bc_events
+_case_events = _pg27._case_events
+_bc_target = _pg27._bc_target
+_decl_names_between = _pg27._decl_names_between
+_label_removal_ok = _pg27._label_removal_ok
+_insert_pos_ok = _pg27._insert_pos_ok
+_assemble = _pg27._assemble
+_Plan = _pg27._Plan
+
+
+# ------------------------------------------------------------------
+# 段（segment）工具
+# ------------------------------------------------------------------
+def _clean_idx(p, lo, hi):
+    """[lo,hi) 內有意義行（排除空白/註解/標籤/close/else 行）。"""
+    out = []
+    for k in range(lo, hi):
+        s = p.stripped[k].strip()
+        if not s or s.startswith("/*") \
+                or goto22.LABEL_RE.match(p.lines[k]) \
+                or re.match(r"\}\s*(else\s*(\{\s*)?)?$", s) \
+                or re.match(r"else\s*\{\s*$", s) or s == "}":
+            continue
+        out.append(k)
+    return out
+
+
+def _meaningful_count(p, lo, hi):
+    return len(_clean_idx(p, lo, hi))
+
+
+class _Seg:
+    """複製段：[lo,hi) 原行、base_depth 為段首深度、
+    role 標記用途（S/R/Pre/Full/suffix）。"""
+    __slots__ = ("lo", "hi", "base", "role")
+
+    def __init__(self, lo, hi, base, role):
+        self.lo, self.hi, self.base, self.role = lo, hi, base, role
+
+    def __repr__(self):
+        return "_Seg(%s,%d,%d)" % (self.role, self.lo, self.hi)
+
+
+def _seg_labels_gotos(p, seg):
+    labs, gotos = [], []
+    for k in range(seg.lo, seg.hi):
+        m = goto22.LABEL_RE.match(p.lines[k])
+        if m:
+            labs.append((k, m.group(1)))
+        for t in goto22.GOTO_ANY_RE.findall(p.stripped[k]):
+            gotos.append((k, t))
+    return labs, gotos
+
+
+def _seg_check28(p, lines, seg, copy_label_set, stats, why):
+    """段乾淨檢查：深度/brace 平衡/case 歸屬/else 跨界/
+    外部 goto。標籤允許（複本改名）；goto 目標須在複本
+    標籤集合內（改名後指複本標籤），外部 goto 拒絕。"""
+    if seg.hi - seg.lo > 400:
+        stats["reject_%s_seg_range" % why] += 1
+        return False
+    balance = 0
+    for k in range(seg.lo, seg.hi):
+        s = p.stripped[k]
+        st = s.strip()
+        if p.depth_at[k] < seg.base:
+            # close/else 行深度可為 base-? 段首 stmt 的 close 行
+            # depth_at 為 base+1（行首在 frame 內）；低於 base
+            # 表示段跨出 base frame，拒絕。唯段尾 close 行
+            # depth_at==base（} 在行首 stack 已彈出? Parsed
+            # depth_at 為行首 stack，close 行 depth 含 frame）
+            stats["reject_%s_seg_depth" % why] += 1
+            return False
+        if balance == 0 and (re.match(r"\}\s*else\b", st)
+                             or re.match(r"else\b", st)):
+            stats["reject_%s_seg_else" % why] += 1
+            return False
+        if goto22.CASE_RE.match(st):
+            sw = [f for f in p.stack_of(k)
+                  if p.frame(f).kind == "switch"]
+            if not sw or not (seg.lo <= p.frame(sw[-1]).open_i
+                              < seg.hi):
+                stats["reject_%s_seg_case" % why] += 1
+                return False
+        for t in goto22.GOTO_ANY_RE.findall(s):
+            if t not in copy_label_set:
+                stats["reject_%s_seg_goto" % why] += 1
+                return False
+        balance += s.count("{") - s.count("}")
+        if balance < 0:
+            stats["reject_%s_seg_brace" % why] += 1
+            return False
+    if balance != 0:
+        stats["reject_%s_seg_brace" % why] += 1
+        return False
+    return True
+
+
+def _decl_check28(p, segs, seg_end, outside_lo, outside_hi,
+                  stats, why):
+    """宣告 scope：複本宣告在 seg_end 後被用、或複本使用
+    outside 區間宣告變數 -> 拒絕。"""
+    idx = [k for seg in segs for k in range(seg.lo, seg.hi)]
+    if not idx:
+        return True
+    last = goto24._last_use(p)
+    seg_decls = set()
+    for seg in segs:
+        seg_decls.update(_decl_names_between(p, seg.lo, seg.hi))
+    for name in seg_decls:
+        if last.get(name, -1) >= seg_end:
+            stats["reject_%s_decl_scope" % why] += 1
+            return False
+    outside = set(_decl_names_between(
+        p, outside_lo, outside_hi)) - seg_decls
+    if outside:
+        words = set()
+        for k in idx:
+            words.update(re.findall(r"[A-Za-z_]\w*",
+                                    p.stripped[k]))
+        if outside & words:
+            stats["reject_%s_outside_decl" % why] += 1
+            return False
+    return True
+
+
+def _region_check28(p, lo, hi, common, stats, why,
+                    allow_bc_goto=False):
+    """包裹區護欄。回傳 (ok, captured_bc, tail_bc_used,
+    insert_bc)。insert_bc 為包裹後插入的 break;/continue;
+    （tail_bc 第二形狀）或 None。
+    captured_bc: [(i,kind,tgt)] 目標在 common 或 orphan 者。
+    tail_bc 放寬見模組說明 6；allow_bc_goto 時捕獲 bc 交
+    呼叫端以 goto 轉換（淨減少另判）。"""
+    common_set = set(common)
+    ev = _case_events(p)
+    for i, sw in ev[bisect.bisect_left(ev, (lo,)):
+                    bisect.bisect_left(ev, (hi,))]:
+        if sw is None or sw in common_set:
+            stats["reject_%s_case" % why] += 1
+            return False, [], False, None
+    last = goto24._last_use(p)
+    for name in _decl_names_between(p, lo, hi):
+        if last.get(name, -1) >= hi:
+            stats["reject_%s_decl_scope" % why] += 1
+            return False, [], False, None
+    ev = _bc_events(p)
+    captured = [(i, kind, tgt) for i, kind, tgt in
+                ev[bisect.bisect_left(ev, (lo,)):
+                   bisect.bisect_left(ev, (hi,))]
+                if tgt is None or tgt in common_set]
+    if not captured:
+        return True, [], False, None
+    # tail_bc 真結構化放寬優先於 bc_goto_net 可選招：
+    # 先試下方 tail 形狀，皆不合才交 bc_goto 轉換
+    # tail_bc 放寬一：全為 continue->loop/do 或 break->switch，
+    # 且 hi 至各目標 frame close fallthrough 乾淨、中間 frame
+    # 全 if/else/block。包裹 break 落 hi 後 fallthrough 至
+    # frame 結尾等價原 bc。
+    def _frames_between_ok(tgt):
+        pos = common.index(tgt)
+        return all(p.frame(f).kind in ("if", "else", "block")
+                   for f in common[pos + 1:])
+
+    def _kind_ok(kind, tgt):
+        fr = p.frame(tgt)
+        return (kind == "continue" and fr.kind in ("loop", "do")) \
+            or (kind == "break" and fr.kind == "switch")
+
+    if all(tgt is not None and _kind_ok(kind, tgt)
+           and _frames_between_ok(tgt)
+           and p.frame(tgt).close_i is not None
+           and hi <= p.frame(tgt).close_i
+           and not _clean_idx(p, hi, p.frame(tgt).close_i)
+           for _i, kind, tgt in captured):
+        return True, captured, True, None
+    # tail_bc 放寬二：捕獲 bc 全同 (kind,target)、區域尾為
+    # common 深度無條件終結子（return/break/continue，其後
+    # 無標籤，正常 fallthrough 不可達包裹結尾），包裹後插入
+    # 同 kind bc：捕獲 bc 改 break 包裹落 hi、插入 bc 完成
+    # 原語意（break loop/switch、continue loop 皆可）。
+    kinds_targets = {(kind, tgt) for _i, kind, tgt in captured}
+    if len(kinds_targets) == 1:
+        (kind, tgt), = kinds_targets
+        if tgt is not None and _frames_between_ok(tgt) and (
+                (kind == "continue"
+                 and p.frame(tgt).kind in ("loop", "do"))
+                or (kind == "break"
+                    and p.frame(tgt).kind in ("loop", "do",
+                                              "switch"))):
+            clean = _clean_idx(p, lo, hi)
+            if clean:
+                last = clean[-1]
+                st = p.stripped[last].strip()
+                if p.depth_at[last] == len(common) and (
+                        re.match(r"return\b.*;\s*$", st)
+                        or st in ("break;", "continue;")) and not any(
+                        goto22.LABEL_RE.match(p.lines[t])
+                        for t in range(last + 1, hi)):
+                    return True, captured, True, kind + ";"
+    if allow_bc_goto and all(tgt is not None
+                             for _i, _k, tgt in captured):
+        return True, captured, False, None
+    stats["reject_%s_bc_capture" % why] += 1
+    return False, captured, False, None
+
+
+class _Plan28(_Plan):
+    __slots__ = ("stats_delta",)
+
+    def __init__(self, *args, stats_delta=None):
+        super().__init__(*args)
+        self.stats_delta = stats_delta or {}
+
+
+# ------------------------------------------------------------------
+# 複本 blocks 渲染
+# ------------------------------------------------------------------
+def _render_blocks(p, lines, blocks, base_indent, rename):
+    out = []
+    for block in blocks:
+        if block[0] == "lit":
+            out.append(base_indent + " " * block[1] + block[2])
+            continue
+        _tag, extra, seg, actions = block
+        indent = base_indent + " " * extra
+        body = [(k, lines[k].rstrip()) for k in range(seg.lo, seg.hi)
+                if lines[k].strip()]
+        if not body:
+            continue
+        cut = min(len(re.match(r"\s*", t).group(0))
+                  for _k, t in body)
+        for k, text in body:
+            text = indent + text[cut:]
+            for old, new in rename.items():
+                text = re.sub(r"\b%s\b" % re.escape(old), new, text)
+            act = actions.get(k)
+            if act is None:
+                out.append(text)
+            elif act[0] == "word":
+                out.append(re.sub(r"\b(?:break|continue);",
+                                  act[1], text, count=1))
+            elif act[0] == "expand":
+                m = re.match(r"^(\s*)(?:if \((.*)\) )?"
+                             r"(?:break|continue);\s*$", text)
+                sub, tail = act[1], act[2]
+                if m and m.group(2):
+                    out.append("%sif (%s) {" % (indent, m.group(2)))
+                    out.extend(_render_blocks(
+                        p, lines, sub, indent + "    ", rename))
+                    if tail:
+                        out.append(indent + "    " + tail)
+                    out.append(indent + "}")
+                else:
+                    out.extend(_render_blocks(
+                        p, lines, sub, indent, rename))
+                    if tail:
+                        out.append(indent + tail)
+            else:                       # keep
+                out.append(text)
+    return out
+
+
+def _blocks_size(p, lines, blocks, rename):
+    rendered = _render_blocks(p, lines, blocks, "", rename)
+    return sum(1 for t in rendered
+               if t.strip() and not t.strip().startswith("/*"))
+
+
+def _blocks_goto_count(p, lines, blocks, rename):
+    rendered = _render_blocks(p, lines, blocks, "", rename)
+    return sum(len(goto22.GOTO_ANY_RE.findall(
+        goto22.strip_code(t))) for t in rendered)
+
+
+def _rename_map(p, segs):
+    labels = []
+    for seg in segs:
+        for _k, name in _seg_labels_gotos(p, seg)[0]:
+            if name not in labels:
+                labels.append(name)
+    used = set(p.labels) | set(p.incoming)
+    rename = {}
+    n = 0xF28000
+    for name in labels:
+        while ("L_%X" % n) in used:
+            n += 1
+        rename[name] = "L_%X" % n
+        used.add(rename[name])
+        n += 1
+    return rename
+
+
+def _split_for_cond(cond):
+    """for header 括號內容 -> (init, cond, incr)。"""
+    parts, depth, cur = [], 0, ""
+    for ch in cond or "":
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        if ch == ";" and depth == 0:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    parts.append(cur)
+    while len(parts) < 3:
+        parts.append("")
+    return parts[0].strip(), parts[1].strip() or "1", \
+        parts[2].strip()
+
+
+def _loop_cond_incr(p, fr):
+    if fr.kind == "do":
+        close = p.stripped[fr.close_i] if fr.close_i is not None \
+            else ""
+        m = re.search(r"while\s*\((.*)\)\s*;", close)
+        return (m.group(1).strip() if m else "1"), ""
+    hdr = p.stripped[fr.open_i].strip()
+    if hdr.startswith("for"):
+        _init, cond, incr = _split_for_cond(fr.cond)
+        return cond, (incr + ";" if incr else "")
+    return (fr.cond or "1").strip(), ""
+
+
+def _is_inf_loop(p, fr):
+    hdr = p.stripped[fr.open_i].strip()
+    if fr.kind == "loop":
+        return hdr.startswith("while (1)") \
+            or hdr.startswith("while(1)") \
+            or bool(re.match(r"for\s*\(\s*;;", hdr))
+    if fr.kind == "do" and fr.close_i is not None:
+        return bool(re.search(r"while\s*\(\s*1\s*\)",
+                              p.stripped[fr.close_i]))
+    return False
+
+
+# ------------------------------------------------------------------
+# 複合尾段 / loop replay 建構
+# ------------------------------------------------------------------
+def _bc_in_seg(p, seg):
+    ev = _bc_events(p)
+    return [(i, kind, tgt) for i, kind, tgt in
+            ev[bisect.bisect_left(ev, (seg.lo,)):
+               bisect.bisect_left(ev, (seg.hi,))]]
+
+
+def _bc_shape_clean(p, lines, i):
+    return '"' not in lines[i] and "/*" not in lines[i] \
+        and len(goto22.BC_RE.findall(p.stripped[i])) == 1
+
+
+def _build_copy(p, lines, target, j, entered, common, mode,
+                stats, why):
+    """建構 goto 站複本 blocks。mode: wrap/exit/crossed。
+    回傳 dict(blocks,size,rename,segs,flags) 或 None。
+    最終 tail stmt（continue;/break;/無）由呼叫端加在
+    blocks 之後（site block 層）。"""
+    k = len(entered) - 1
+    ls_len = len(common) + len(entered)
+    s_hi = entered[-1].close_i
+    if s_hi is None or s_hi <= j:
+        stats["reject_%s_seg_range" % why] += 1
+        return None
+    flags = {"truncated": False, "break_expand": 0,
+             "loop_m": None, "r_nonempty": False,
+             "need_do": False}
+    # S 截斷：無條件 return / break entered[0] 後死碼不複製
+    terminator = None
+    for t in range(j + 1, s_hi):
+        st = p.stripped[t].strip()
+        if p.depth_at[t] != ls_len:
+            continue
+        if re.match(r"return\b.*;\s*$", st):
+            terminator = ("return", t)
+            break
+        if st == "break;" and _bc_target(p, t, "break") \
+                == entered[0].fid:
+            terminator = ("break0", t)
+            break
+    if terminator and terminator[1] + 1 < s_hi:
+        if any(goto22.LABEL_RE.match(lines[t])
+               for t in range(terminator[1] + 1, s_hi)):
+            terminator = None
+        else:
+            s_hi = terminator[1] + 1
+            flags["truncated"] = True
+    seg_s = _Seg(j + 1, s_hi, ls_len, "S")
+    r_segs = {}                     # m -> _Seg R_m (m>=1)
+    for m in range(1, len(entered)):
+        lo = p.stmt_end_i(entered[m]) + 1
+        hi = entered[m - 1].close_i
+        if hi is None or lo > hi:
+            stats["reject_%s_seg_range" % why] += 1
+            return None
+        r_segs[m] = _Seg(lo, hi, len(common) + m, "R%d" % m)
+    flags["r_nonempty"] = any(
+        _meaningful_count(p, s.lo, s.hi) for s in r_segs.values())
+    loops = [m for m, f in enumerate(entered)
+             if f.kind in ("loop", "do")]
+    if terminator:
+        loops = []
+    if len(loops) > 1:
+        stats["reject_%s_multi_loop" % why] += 1
+        return None
+
+    entered_fids = [f.fid for f in entered]
+    final_tail = {"wrap": "continue;", "crossed": "break;",
+                  "exit": None}[mode]
+
+    def seg_block(seg, actions):
+        return ("seg", 0, seg, actions)
+
+    def classify(seg, ctx):
+        """ctx: chain/first/replica/after/rot_s/rot_pre。
+        回傳 actions dict 或 None（拒絕）。"""
+        actions = {}
+        for i, kind, tgt in _bc_in_seg(p, seg):
+            if tgt is not None and seg.lo <= p.frame(tgt).open_i \
+                    < seg.hi:
+                continue                    # 巢狀結構內保留
+            if tgt is None:
+                stats["reject_%s_seg_bc" % why] += 1
+                return None
+            if tgt not in entered_fids:
+                stats["reject_%s_seg_bc" % why] += 1
+                return None
+            m = entered_fids.index(tgt)
+            is_loop_m = flags["loop_m"] is not None \
+                and m == flags["loop_m"]
+            if not _bc_shape_clean(p, lines, i):
+                stats["reject_%s_seg_bc_shape" % why] += 1
+                return None
+            if ctx == "chain":
+                if kind == "break" and m == 0:
+                    if mode == "wrap":
+                        actions[i] = ("word", "continue;")
+                    elif mode == "exit":
+                        flags["need_do"] = True
+                    # crossed: break F 落 continue 包裹，保留
+                    continue
+                if kind == "break" and m >= 1:
+                    sub = [seg_block(r_segs[t], {})
+                           for t in range(m, 0, -1)]
+                    # 展開段內 bc 另行檢查（不得含 bc 目標
+                    # entered/common；巢狀保留）
+                    for t in range(m, 0, -1):
+                        for bi, _bk, bt in _bc_in_seg(p, r_segs[t]):
+                            if bt is None or not (
+                                    r_segs[t].lo
+                                    <= p.frame(bt).open_i
+                                    < r_segs[t].hi):
+                                stats["reject_%s_seg_bc" % why] += 1
+                                return None
+                    actions[i] = ("expand", sub, final_tail)
+                    flags["break_expand"] += 1
+                    continue
+                stats["reject_%s_seg_bc" % why] += 1
+                return None
+            if ctx in ("first", "replica", "rot_s", "rot_pre",
+                       "after"):
+                if is_loop_m and kind == "break" \
+                        and ctx in ("first", "replica", "rot_s",
+                                    "rot_pre"):
+                    if ctx == "first":
+                        flags["need_do"] = True
+                    continue                # break replica/do
+                if is_loop_m and kind == "continue" \
+                        and ctx == "replica":
+                    continue                # continue replica
+                if is_loop_m and kind == "continue" \
+                        and ctx == "rot_s":
+                    sub = []
+                    if flags["incr"]:
+                        sub.append(("lit", 0, flags["incr"]))
+                    sub.append(("lit", 0,
+                                "if (!(%s)) break;"
+                                % flags["cond"]))
+                    pre_actions = classify(flags["pre_seg"],
+                                           "rot_pre")
+                    if pre_actions is None:
+                        return None
+                    sub.append(seg_block(flags["pre_seg"],
+                                         pre_actions))
+                    actions[i] = ("expand", sub, "continue;")
+                    continue
+                if kind == "break" and m == 0:
+                    if ctx == "after":
+                        if mode == "wrap":
+                            actions[i] = ("word", "continue;")
+                        elif mode == "exit":
+                            flags["need_do"] = True
+                        continue
+                    # first/replica/rot 內 break E0：須 After
+                    # 空，break replica/do 後接 final tail
+                    if flags["after_nonempty"]:
+                        stats["reject_%s_seg_bc" % why] += 1
+                        return None
+                    if ctx == "first":
+                        flags["need_do"] = True
+                    continue
+                stats["reject_%s_seg_bc" % why] += 1
+                return None
+            stats["reject_%s_seg_bc" % why] += 1
+            return None
+        return actions
+
+    if not loops:
+        # chain（或 terminator 截斷）
+        segs = [seg_s] + ([] if terminator else
+                          [r_segs[m] for m in range(k, 0, -1)])
+        rename = _rename_map(p, segs)
+        for seg in segs:
+            if not _seg_check28(p, lines, seg, set(rename),
+                                stats, why):
+                return None
+        blocks = []
+        for seg in segs:
+            actions = classify(seg, "chain")
+            if actions is None:
+                return None
+            blocks.append(seg_block(seg, actions))
+        if flags["need_do"]:
+            blocks = [("lit", 0, "do {")] + blocks \
+                + [("lit", 0, "} while (0);")]
+        return {"blocks": blocks, "rename": rename, "segs": segs,
+                "flags": flags,
+                "goto_count": _blocks_goto_count(
+                    p, lines, blocks, rename),
+                "size": _blocks_size(p, lines, blocks, rename)}
+
+    # loop replay：恰一個 entered loop/do
+    m = loops[0]
+    flags["loop_m"] = m
+    lf = entered[m]
+    cond, incr = _loop_cond_incr(p, lf)
+    flags["cond"], flags["incr"] = cond, incr
+    pre_hi = entered[m + 1].open_i if m < k else j
+    seg_pre = _Seg(lf.open_i + 1, pre_hi, len(common) + m + 1,
+                   "Pre")
+    flags["pre_seg"] = seg_pre
+    seg_full = None
+    if m < k:
+        seg_full = _Seg(entered[m + 1].open_i,
+                        p.stmt_end_i(entered[m + 1]) + 1,
+                        len(common) + m + 1, "Full")
+    first_segs = [seg_s] + [r_segs[t] for t in range(k, m, -1)]
+    replica_segs = [seg_pre] + ([seg_full, r_segs[m + 1]]
+                                if m < k else [seg_s])
+    after_segs = [r_segs[t] for t in range(m, 0, -1)]
+    flags["after_nonempty"] = any(
+        _meaningful_count(p, s.lo, s.hi) for s in after_segs)
+    all_segs = first_segs + replica_segs + after_segs
+    rename = _rename_map(p, all_segs)
+    for seg in all_segs:
+        if not _seg_check28(p, lines, seg, set(rename),
+                            stats, why):
+            return None
+    # replica 宣告被 After 使用 -> 拒絕（scope 不可見）
+    replica_decls = set()
+    for seg in replica_segs:
+        replica_decls.update(
+            _decl_names_between(p, seg.lo, seg.hi))
+    if replica_decls and after_segs:
+        words = set()
+        for seg in after_segs:
+            for t in range(seg.lo, seg.hi):
+                words.update(re.findall(r"[A-Za-z_]\w*",
+                                        p.stripped[t]))
+        if replica_decls & words:
+            stats["reject_%s_decl_scope" % why] += 1
+            return None
+
+    rotating = (m == k and any(
+        kind == "continue" and tgt == lf.fid
+        for _i, kind, tgt in _bc_in_seg(p, seg_s)))
+    blocks = []
+    if rotating:
+        s_actions = classify(seg_s, "rot_s")
+        if s_actions is None:
+            return None
+        pre_actions = classify(seg_pre, "rot_pre")
+        if pre_actions is None:
+            return None
+        blocks.append(("lit", 0, "while (1) {  /* r28 replay %s */"
+                       % target))
+        blocks.append(("seg", 4, seg_s, s_actions))
+        if incr:
+            blocks.append(("lit", 4, incr))
+        blocks.append(("lit", 4, "if (!(%s)) break;" % cond))
+        blocks.append(("seg", 4, seg_pre, pre_actions))
+        blocks.append(("lit", 0, "}"))
+    else:
+        first_blocks = []
+        for seg in first_segs:
+            actions = classify(seg, "first")
+            if actions is None:
+                return None
+            first_blocks.append(seg_block(seg, actions))
+        replica_blocks = []
+        for seg in replica_segs:
+            actions = classify(seg, "replica")
+            if actions is None:
+                return None
+            replica_blocks.append(("seg", 4, seg, actions))
+        inner = [("lit", 0, "while (1) {  /* r28 replay %s */"
+                  % target)]
+        if incr:
+            inner.append(("lit", 4, incr))
+        inner.append(("lit", 4, "if (!(%s)) break;" % cond))
+        inner.extend(replica_blocks)
+        inner.append(("lit", 0, "}"))
+        blocks = first_blocks + inner
+        if flags["need_do"]:
+            blocks = [("lit", 0, "do {")] + blocks \
+                + [("lit", 0, "} while (0);")]
+    for seg in after_segs:
+        actions = classify(seg, "after")
+        if actions is None:
+            return None
+        blocks.append(seg_block(seg, actions))
+    if flags["need_do"] and mode == "exit" \
+            and not any(b[0] == "lit" and b[2] == "do {"
+                        for b in blocks):
+        blocks = [("lit", 0, "do {")] + blocks \
+            + [("lit", 0, "} while (0);")]
+    return {"blocks": blocks, "rename": rename, "segs": all_segs,
+            "flags": flags,
+            "goto_count": _blocks_goto_count(
+                p, lines, blocks, rename),
+            "size": _blocks_size(p, lines, blocks, rename)}
+
+
+# ------------------------------------------------------------------
+# Plan 建構
+# ------------------------------------------------------------------
+def _site_repl28(p, lines, i, cond, target, kind, copy, tail,
+                 suffix_seg=None, rename=None):
+    indent = p.indent_of(i)
+    body = _render_blocks(p, lines, copy["blocks"],
+                          indent + "    ", copy["rename"]) \
+        if copy else []
+    inner = body + ([indent + "    " + tail] if tail else [])
+    if suffix_seg is not None:
+        sbody = _render_blocks(
+            p, lines, [("seg", 0, suffix_seg, {})],
+            indent + "    ", rename or {})
+        head = "%sif (%s) {  /* r28 %s %s */" % (
+            indent, cond or "1", kind, target)
+        return [head] + inner + ["%s} else {" % indent] \
+            + sbody + ["%s}" % indent]
+    if not inner:
+        if cond and not goto22.pure_cond(cond):
+            return ["%s(void)(%s);  /* r28 %s %s */"
+                    % (indent, cond, kind, target)]
+        return ["%s/* r28 %s %s */" % (indent, kind, target)]
+    if not body and tail == "continue;":
+        return ["%sif (%s) continue;" % (indent, cond)] if cond \
+            else ["%scontinue;" % indent]
+    head = ("%sif (%s) {  /* r28 %s %s */"
+            % (indent, cond, kind, target)) if cond else \
+        ("%s{  /* r28 %s %s */" % (indent, kind, target))
+    return [head] + inner + ["%s}" % indent]
+
+
+def _bc_goto_edits(p, lines, captured, stats, why):
+    """捕獲 bc 改 goto 新標籤。回傳 (replacements, inserts,
+    label_positions) 或 None。"""
+    replacements, inserts, positions = {}, [], []
+    used = set(p.labels) | set(p.incoming)
+    label_of = {}
+    n = 0xF29000
+    for i, kind, tgt in captured:
+        if not _bc_shape_clean(p, lines, i):
+            stats["reject_%s_bc_shape" % why] += 1
+            return None
+        key = (kind, tgt)
+        if key not in label_of:
+            while ("L_%X" % n) in used:
+                n += 1
+            name = "L_%X" % n
+            used.add(name)
+            n += 1
+            fr = p.frame(tgt)
+            if kind == "break":
+                pos = p.stmt_end_i(fr) + 1
+                indent = p.indent_of(pos) if pos < len(lines) \
+                    else ""
+            else:
+                pos = fr.close_i
+                indent = p.indent_of(fr.open_i) + "    "
+            if pos is None or pos > len(lines):
+                stats["reject_%s_bc_label_pos" % why] += 1
+                return None
+            label_of[key] = name
+            inserts.append((pos, "%s%s:" % (indent, name)))
+            positions.append(pos)
+        replacements[i] = [re.sub(
+            r"\b(?:break|continue);",
+            "goto %s;" % label_of[key], lines[i].rstrip(),
+            count=1)]
+    return replacements, inserts, positions
+
+
+def _wrap_plan(p, lines, target, j, group, entered, common,
+               stats, max_dup, max_lines_per_goto, kinds,
+               crossed_f=None):
+    """chain/loop_replay 包裹 plan（crossed_f 非 None 時為
+    crossed_inf_break）。group: [(i,cond)]。"""
+    why = "crossed" if crossed_f is not None else "wrap"
+    region_lo = p.stmt_end_i(entered[0]) + 1
+    if any(i < region_lo for i, _c in group):
+        stats["reject_%s_site_in_entered" % why] += 1
+        return None
+    break_pos = entered[0].open_i
+    for i, _c in group:
+        gs = p.stack_of(i)
+        nc = goto22._common_prefix(gs, p.stack_of(j))
+        crossed = [p.frame(f) for f in gs[nc:]]
+        pos = p.stmt_end_i(crossed[0]) + 1 if crossed else i + 1
+        break_pos = max(break_pos, pos)
+    if break_pos > len(lines) or (
+            break_pos < len(lines)
+            and p.stack_of(break_pos) != common):
+        stats["reject_%s_break_pos" % why] += 1
+        return None
+    if not _insert_pos_ok(p, region_lo) \
+            or not _insert_pos_ok(p, break_pos):
+        stats["reject_%s_insert_pos" % why] += 1
+        return None
+    mode = "crossed" if crossed_f is not None else "wrap"
+    copy = _build_copy(p, lines, target, j, entered, common,
+                       mode, stats, why)
+    if copy is None:
+        return None
+    if copy["size"] > max_dup:
+        stats["reject_%s_seg_too_big" % why] += 1
+        return None
+    for i, _c in group:
+        if not _decl_check28(p, copy["segs"],
+                             p.stmt_end_i(entered[0]) + 1,
+                             entered[0].open_i, i, stats, why):
+            return None
+    allow_bc_goto = "bc_goto_net" in kinds
+    ok, captured, tail_bc, insert_bc = _region_check28(
+        p, region_lo, break_pos, common, stats, why,
+        allow_bc_goto=allow_bc_goto)
+    if not ok:
+        return None
+    flags = copy["flags"]
+    if crossed_f is not None:
+        kind = "crossed_inf_break"
+    elif flags["loop_m"] is not None:
+        kind = "loop_replay_loop"
+    else:
+        kind = "chain_dup_loop"
+        if not flags["r_nonempty"] and not flags["truncated"] \
+                and not flags["break_expand"] \
+                and not copy["rename"] and not tail_bc \
+                and not captured:
+            stats["skip_r27_shape"] += 1
+            return None
+    if kind not in kinds and not (captured and allow_bc_goto):
+        return None
+    tail = "break;" if crossed_f is not None else "continue;"
+    replacements = {}
+    lines_delta = 3
+    for i, cond in group:
+        repl = _site_repl28(p, lines, i, cond, target, kind,
+                            copy, tail)
+        replacements[i] = repl
+        lines_delta += len(repl) - 1
+    remove_label = p.incoming[target] == len(group) \
+        and _label_removal_ok(p, j)
+    if remove_label:
+        lines_delta -= 1
+    indent = p.indent_of(region_lo) if region_lo < len(lines) \
+        else ""
+    inserts = [
+        (region_lo, "%swhile (1) {  /* r28 %s %s */"
+         % (indent, kind, target)),
+        (break_pos, "%sbreak;" % (indent + "    ")),
+        (break_pos, "%s}" % indent),
+    ]
+    if insert_bc:
+        inserts.append((break_pos, "%s%s" % (indent, insert_bc)))
+        lines_delta += 1
+    if tail_bc:
+        # 捕獲 bc 改 break 包裹迴圈，落 break_pos 後由
+        # fallthrough（形狀一）或插入 bc（形狀二）完成原語意
+        for bi, _bk, _bt in captured:
+            if not _bc_shape_clean(p, lines, bi):
+                stats["reject_%s_bc_shape" % why] += 1
+                return None
+            replacements[bi] = [re.sub(
+                r"\b(?:break|continue);", "break;",
+                lines[bi].rstrip(), count=1)]
+    span_lo, span_hi = min(j, region_lo), break_pos
+    net = len(group) * (1 - copy["goto_count"])
+    if net <= 0:
+        stats["reject_%s_seg_goto_net" % why] += 1
+        return None
+    stats_delta = {}
+    if tail_bc:
+        stats_delta["tail_bc_sites"] = len(group)
+    if flags["truncated"]:
+        stats_delta["seg_truncate_sites"] = len(group)
+    if flags["break_expand"]:
+        stats_delta["break_expand_sites"] = len(group)
+    if copy["rename"]:
+        stats_delta["label_rename_sites"] = len(group)
+    if crossed_f is not None:
+        f_end = p.stmt_end_i(crossed_f) + 1
+        if f_end > break_pos or not _insert_pos_ok(p, f_end):
+            stats["reject_crossed_insert_pos"] += 1
+            return None
+        # f_end==break_pos 時 continue 須在包裹 break 之前：
+        # 正常路徑進入無限迴圈永不 fallthrough 至此，
+        # 僅 converted break 可達
+        cont = (f_end, "%scontinue;" % (indent + "    "))
+        if f_end == break_pos:
+            inserts = inserts[:1] + [cont] + inserts[1:]
+        else:
+            inserts.append(cont)
+        lines_delta += 1
+    if captured and allow_bc_goto and not tail_bc:
+        edits = _bc_goto_edits(p, lines, captured, stats, why)
+        if edits is None:
+            return None
+        bc_repl, bc_inserts, bc_pos = edits
+        if net <= len(captured):
+            stats["reject_bc_goto_net_nonpos"] += 1
+            return None
+        replacements.update(bc_repl)
+        inserts.extend(bc_inserts)
+        lines_delta += len(bc_inserts)
+        span_lo = min(span_lo, min(bc_pos))
+        span_hi = max(span_hi, max(bc_pos) + 1)
+        net = net - len(captured)
+        stats_delta["bc_goto_converted_bc"] = len(captured)
+        stats_delta["bc_goto_sites"] = len(group)
+        kind = "bc_goto_net"
+    if lines_delta > max_lines_per_goto * net:
+        stats["reject_%s_lines_budget" % why] += 1
+        return None
+    return _Plan28(kind, net, lines_delta, net, target,
+                   (span_lo, span_hi), inserts, replacements,
+                   {j} if remove_label else set(),
+                   stats_delta=stats_delta)
+
+
+def _restart_plan(p, lines, target, j, group, ls, stats,
+                  max_lines_per_goto, kinds):
+    """restart_inf_break：包裹 [j+1, break_pos)，goto 改
+    break 出 crossed 無限迴圈鏈、continue 包裹重演。"""
+    region_lo = j + 1
+    break_pos = region_lo
+    insert_breaks = set()
+    for i, _c in group:
+        gs = p.stack_of(i)
+        crossed = [p.frame(f) for f in gs[len(ls):]]
+        if not crossed or crossed[0].kind not in ("loop", "do") \
+                or not _is_inf_loop(p, crossed[0]):
+            stats["reject_restart_not_inf"] += 1
+            return None
+        pos = p.stmt_end_i(crossed[0]) + 1
+        break_pos = max(break_pos, pos)
+        for fr in crossed:
+            if fr.kind == "switch":
+                stats["reject_restart_switch"] += 1
+                return None
+            if fr.kind in ("loop", "do"):
+                if not _is_inf_loop(p, fr):
+                    stats["reject_restart_not_inf"] += 1
+                    return None
+                if any(kind == "break" and tgt == fr.fid
+                       for _bi, kind, tgt in _bc_events(p)):
+                    stats["reject_restart_existing_break"] += 1
+                    return None
+                stack_f = p.stack_of(fr.open_i)
+                if any(p.frame(f).kind not in ("loop", "do",
+                                               "block")
+                       for f in stack_f[len(ls):]):
+                    stats["reject_restart_not_sequential"] += 1
+                    return None
+                if fr.fid != crossed[0].fid:
+                    insert_breaks.add(p.stmt_end_i(fr) + 1)
+    if break_pos > len(lines) or (
+            break_pos < len(lines)
+            and p.stack_of(break_pos) != ls):
+        stats["reject_restart_break_pos"] += 1
+        return None
+    if not _insert_pos_ok(p, region_lo) \
+            or not _insert_pos_ok(p, break_pos) \
+            or any(not _insert_pos_ok(p, pos)
+                   for pos in insert_breaks):
+        stats["reject_restart_insert_pos"] += 1
+        return None
+    allow_bc_goto = "bc_goto_net" in kinds
+    ok, captured, tail_bc, insert_bc = _region_check28(
+        p, region_lo, break_pos, ls, stats, "restart",
+        allow_bc_goto=allow_bc_goto)
+    if not ok:
+        return None
+    kind = "restart_inf_break"
+    replacements = {}
+    lines_delta = 3 + len(insert_breaks) + 1
+    for i, cond in group:
+        indent = p.indent_of(i)
+        repl = ["%sif (%s) break;" % (indent, cond)] if cond \
+            else ["%sbreak;" % indent]
+        replacements[i] = repl
+        lines_delta += len(repl) - 1
+    remove_label = p.incoming[target] == len(group) \
+        and _label_removal_ok(p, j)
+    if remove_label:
+        lines_delta -= 1
+    indent = p.indent_of(region_lo) if region_lo < len(lines) \
+        else ""
+    inserts = [
+        (region_lo, "%swhile (1) {  /* r28 restart-inf %s */"
+         % (indent, target)),
+    ]
+    for pos in sorted(insert_breaks):
+        inserts.append((pos, "%sbreak;" % p.indent_of(pos)))
+    inserts.append((break_pos, "%scontinue;" % (indent + "    ")))
+    inserts.append((break_pos, "%sbreak;" % (indent + "    ")))
+    inserts.append((break_pos, "%s}" % indent))
+    span_lo, span_hi = j, break_pos
+    net = len(group)
+    stats_delta = {}
+    if tail_bc:
+        stats_delta["tail_bc_sites"] = len(group)
+    if insert_bc:
+        # 包裹後插入 bc 與 restart continue 同位置衝突：
+        # continue 在前使插入 bc 不可達，拒絕此組合
+        stats["reject_restart_tail_bc_insert"] += 1
+        return None
+    if tail_bc:
+        for bi, _bk, _bt in captured:
+            if not _bc_shape_clean(p, lines, bi):
+                stats["reject_restart_bc_shape"] += 1
+                return None
+            replacements[bi] = [re.sub(
+                r"\b(?:break|continue);", "break;",
+                lines[bi].rstrip(), count=1)]
+    if captured and allow_bc_goto and not tail_bc:
+        edits = _bc_goto_edits(p, lines, captured, stats,
+                               "restart")
+        if edits is None:
+            return None
+        bc_repl, bc_inserts, bc_pos = edits
+        if len(group) <= len(captured):
+            stats["reject_bc_goto_net_nonpos"] += 1
+            return None
+        replacements.update(bc_repl)
+        inserts.extend(bc_inserts)
+        lines_delta += len(bc_inserts)
+        span_lo = min(span_lo, min(bc_pos))
+        span_hi = max(span_hi, max(bc_pos) + 1)
+        net = len(group) - len(captured)
+        stats_delta["bc_goto_converted_bc"] = len(captured)
+        stats_delta["bc_goto_sites"] = len(group)
+        kind = "bc_goto_net"
+    if kind not in kinds:
+        return None
+    if lines_delta > max_lines_per_goto * net:
+        stats["reject_restart_lines_budget"] += 1
+        return None
+    return _Plan28(kind, net, lines_delta, net, target,
+                   (span_lo, span_hi), inserts, replacements,
+                   {j} if remove_label else set(),
+                   stats_delta=stats_delta)
+
+def _exit_plan(p, lines, target, j, i, cond, entered, common,
+               stats, max_dup, max_lines_per_goto, kinds):
+    """chain/loop_replay exit 與 exit_else_dup（逐站）。"""
+    p_after = p.stmt_end_i(entered[0]) + 1
+    if p_after <= i:
+        stats["reject_exit_not_below"] += 1
+        return None
+    suffix_clean = _clean_idx(p, i + 1, p_after)
+    copy = _build_copy(p, lines, target, j, entered, common,
+                       "exit", stats, "exit")
+    if copy is None:
+        return None
+    if copy["size"] > max_dup:
+        stats["reject_exit_seg_too_big"] += 1
+        return None
+    if not _decl_check28(p, copy["segs"], p_after,
+                         entered[0].open_i, i, stats, "exit"):
+        return None
+    flags = copy["flags"]
+    base_kind = "loop_replay_exit" if flags["loop_m"] is not None \
+        else "chain_dup_exit"
+    stats_delta = {}
+    if flags["truncated"]:
+        stats_delta["seg_truncate_sites"] = 1
+    if copy["rename"]:
+        stats_delta["label_rename_sites"] = 1
+    if not suffix_clean:
+        kind = base_kind
+        if kind == "chain_dup_exit" and not flags["r_nonempty"] \
+                and not flags["truncated"] \
+                and not copy["rename"]:
+            stats["skip_r27_shape"] += 1
+            return None
+        if kind not in kinds:
+            return None
+        repl = _site_repl28(p, lines, i, cond, target, kind,
+                            copy, None)
+        remove = set()
+        remove_label = p.incoming[target] == 1 \
+            and _label_removal_ok(p, j)
+        if remove_label:
+            remove.add(j)
+        lines_delta = len(repl) - 1 - (1 if remove_label else 0)
+        if copy["goto_count"] >= 1:
+            stats["reject_exit_seg_goto_net"] += 1
+            return None
+        if lines_delta > max_lines_per_goto:
+            stats["reject_exit_lines_budget"] += 1
+            return None
+        return _Plan28(kind, 1, lines_delta, 1, target, (j, i + 1),
+                       [], {i: repl}, remove,
+                       stats_delta=stats_delta)
+    # exit_else_dup：suffix 小且乾淨才搬移
+    kind = "exit_else_dup"
+    if kind not in kinds:
+        stats["reject_exit_not_tailpos"] += 1
+        return None
+    gs = p.stack_of(i)
+    suf_lo, suf_hi = suffix_clean[0], suffix_clean[-1] + 1
+    if len(suffix_clean) > max_dup:
+        stats["reject_exit_suffix_too_big"] += 1
+        return None
+    # suffix 後至 p_after 只能有 close/else/標籤/註解，
+    # 且 suffix 段深度不低於站 stack、brace 平衡、無 bc
+    if _clean_idx(p, suf_hi, p_after):
+        stats["reject_exit_suffix_tail"] += 1
+        return None
+    if any(goto22.LABEL_RE.match(lines[t])
+           for t in range(i + 1, p_after)):
+        stats["reject_exit_suffix_label"] += 1
+        return None
+    suf_seg = _Seg(suf_lo, suf_hi, len(gs), "suffix")
+    if not _seg_check28(p, lines, suf_seg, set(), stats, "exit"):
+        return None
+    if _bc_in_seg(p, suf_seg):
+        stats["reject_exit_suffix_bc"] += 1
+        return None
+    if not _decl_check28(p, [suf_seg], p_after,
+                         entered[0].open_i, i, stats, "exit"):
+        return None
+    repl = _site_repl28(p, lines, i, cond, target, kind, copy,
+                        None, suffix_seg=suf_seg)
+    remove = set(range(suf_lo, suf_hi))
+    remove_label = p.incoming[target] == 1 \
+        and _label_removal_ok(p, j)
+    if remove_label:
+        remove.add(j)
+    lines_delta = len(repl) - 1 - (suf_hi - suf_lo) \
+        - (1 if remove_label else 0)
+    if copy["goto_count"] >= 1:
+        stats["reject_exit_seg_goto_net"] += 1
+        return None
+    if lines_delta > max_lines_per_goto:
+        stats["reject_exit_lines_budget"] += 1
+        return None
+    stats_delta["exit_else_%s" % base_kind] = 1
+    return _Plan28(kind, 1, lines_delta, 1, target,
+                   (j, p_after), [], {i: repl}, remove,
+                   stats_delta=stats_delta)
+
+
+# ------------------------------------------------------------------
+# 入口
+# ------------------------------------------------------------------
+def r28_backward_pass(lines, stats=None, max_dup=16,
+                      max_lines_per_goto=12.0, max_plans=64,
+                      deadline_s=None, kinds=TRUE_KINDS):
+    """backward 殘餘真結構化新招。純 lines->lines；整函式
+    guard 不過還原原 lines。stats 鍵 applied_<kind>（真
+    結構化淨減少＝applied 合計；bc_goto_net 為淨減少、
+    分開計非真結構化）、plans_<kind>、子計 tail_bc_sites／
+    seg_truncate_sites／break_expand_sites／
+    label_rename_sites／bc_goto_*、reject_*（僅最終無 plan
+    輪計入，殘餘口徑）、skip_r27_shape（r27 既有招形狀、
+    不重計）、guard_reverted_func。"""
+    if stats is None:
+        stats = collections.Counter()
+    orig = list(lines)
+    if not any("goto " in l for l in orig):
+        return orig
+    t0 = time.process_time()
+    cur = list(orig)
+    applied_any = False
+    for _ in range(max_plans):
+        if deadline_s is not None \
+                and time.process_time() - t0 > deadline_s:
+            stats["r28_deadline_hit"] += 1
+            break
+        p = Parsed(cur)
+        groups = collections.defaultdict(list)
+        for i, line in enumerate(cur):
+            if "goto" not in line:
+                continue
+            m = goto22.GOTO_LINE_RE.match(p.stripped[i].rstrip())
+            if not m:
+                continue
+            target = m.group(3)
+            j = p.labels.get(target)
+            if j is None or i <= j:
+                continue
+            mo = goto22.GOTO_LINE_RE.match(line)
+            cond = mo.group(2) if mo else m.group(2)
+            groups[target].append((i, cond))
+        round_stats = collections.Counter()
+        plans = []
+        for target, sites in groups.items():
+            j = p.labels[target]
+            ls = p.stack_of(j)
+
+            def _crossed(site):
+                gs = p.stack_of(site[0])
+                nc = goto22._common_prefix(gs, ls)
+                return gs, nc, [p.frame(f) for f in gs[nc:]]
+
+            def _is_t1(site):
+                gs, _nc, crossed = _crossed(site)
+                return gs[:len(ls)] == ls and not any(
+                    f.kind in ("loop", "do") for f in crossed)
+
+            if all(_is_t1(s) for s in sites):
+                continue
+            # restart_wrap：prefix 且 crossed 含 loop/do
+            restart_sites = []
+            for site in sites:
+                gs, _nc, crossed = _crossed(site)
+                if gs[:len(ls)] == ls and any(
+                        f.kind in ("loop", "do") for f in crossed):
+                    restart_sites.append(site)
+            if restart_sites and (
+                    "restart_inf_break" in kinds
+                    or "bc_goto_net" in kinds):
+                plan = _restart_plan(
+                    p, cur, target, j, restart_sites, ls,
+                    round_stats, max_lines_per_goto, kinds)
+                if plan is not None:
+                    plans.append(plan)
+            # entered subgroups
+            subs = collections.defaultdict(list)
+            for site in sites:
+                gs, nc, _crossed_f = _crossed(site)
+                if nc < len(ls):
+                    subs[ls[nc]].append(site)
+            for entered0_fid, group in subs.items():
+                nc = goto22._common_prefix(
+                    p.stack_of(group[0][0]), ls)
+                common = ls[:nc]
+                entered = [p.frame(f) for f in ls[nc:]]
+                wrap_sites, crossed_sites = [], []
+                for site in group:
+                    _gs, _n, crossed = _crossed(site)
+                    if any(f.kind in ("loop", "do")
+                           for f in crossed):
+                        crossed_sites.append(site)
+                    else:
+                        wrap_sites.append(site)
+                if wrap_sites:
+                    plan = _wrap_plan(
+                        p, cur, target, j, wrap_sites, entered,
+                        common, round_stats, max_dup,
+                        max_lines_per_goto, kinds)
+                    if plan is not None:
+                        plans.append(plan)
+                if crossed_sites and \
+                        "crossed_inf_break" in kinds:
+                    by_f = collections.defaultdict(list)
+                    for site in crossed_sites:
+                        _gs, _n, crossed = _crossed(site)
+                        loops = [f for f in crossed
+                                 if f.kind in ("loop", "do",
+                                               "switch")]
+                        inn = loops[-1] if loops else None
+                        if inn is None or not _is_inf_loop(p, inn):
+                            round_stats[
+                                "reject_crossed_not_inf"] += 1
+                            continue
+                        if any(kind == "break" and tgt == inn.fid
+                               for _bi, kind, tgt
+                               in _bc_events(p)):
+                            round_stats[
+                                "reject_crossed_existing_break"] += 1
+                            continue
+                        stack_f = p.stack_of(inn.open_i)
+                        if stack_f[:len(common)] != common or any(
+                                p.frame(f).kind != "block"
+                                for f in stack_f[len(common):]):
+                            round_stats[
+                                "reject_crossed_not_common"] += 1
+                            continue
+                        by_f[inn.fid].append(site)
+                    for fid, fgroup in by_f.items():
+                        plan = _wrap_plan(
+                            p, cur, target, j, fgroup, entered,
+                            common, round_stats, max_dup,
+                            max_lines_per_goto, kinds,
+                            crossed_f=p.frame(fid))
+                        if plan is not None:
+                            plans.append(plan)
+                for i, cond in group:
+                    plan = _exit_plan(
+                        p, cur, target, j, i, cond, entered,
+                        common, round_stats, max_dup,
+                        max_lines_per_goto, kinds)
+                    if plan is not None:
+                        plans.append(plan)
+        if not plans:
+            for k2, v in round_stats.items():
+                stats[k2] += v
+            break
+        plans.sort(key=lambda pl: (pl.net, -pl.lines_delta),
+                   reverse=True)
+        selected = []
+        for pl in plans:
+            if any(pl.target == q.target
+                   or (pl.span[0] < q.span[1]
+                       and q.span[0] < pl.span[1])
+                   for q in selected):
+                continue
+            selected.append(pl)
+
+        def _apply_batch(batch):
+            inserts, replacements, remove = [], {}, set()
+            for pl in sorted(batch, key=lambda q: q.span[0]):
+                inserts.extend(pl.inserts)
+                replacements.update(pl.replacements)
+                remove.update(pl.remove)
+            return _assemble(cur, inserts, replacements, remove)
+
+        def _guard_ok(new):
+            au = audit(cur, new)
+            return (au["goto_after"] < au["goto_before"]
+                    and au["orphan_after"] <= au["orphan_before"]
+                    and au["missing_after"] <= au["missing_before"]
+                    and au["brace_balance_after"]
+                    == au["brace_balance_before"]
+                    and not au["callee_lost"]
+                    and not au["string_lost"]
+                    and not au["case_lost"])
+
+        new = _apply_batch(selected)
+        if not _guard_ok(new):
+            selected = selected[:1]
+            new = _apply_batch(selected)
+            if not _guard_ok(new):
+                stats["reject_r28_guard"] += 1
+                break
+            stats["batch_guard_fallback"] += 1
+        for pl in selected:
+            stats["applied_" + pl.kind] += pl.converted
+            stats["plans_" + pl.kind] += 1
+            for kk, vv in pl.stats_delta.items():
+                stats[kk] += vv
+        cur = new
+        applied_any = True
+    if applied_any:
+        au = audit(orig, cur)
+        if not goto22.audit_ok(au):
+            stats["guard_reverted_func"] += 1
+            return orig
+    return cur
+'''
+
+_R28_SRC_QUEUE = r'''#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Win16 反編譯器第二十八輪原型 C（佇列）：missing / switch / 型別 / 邊界。
+
+基線 reports/round27/ours_out（29 成功、NSSHAFT.exe PE 拒絕明標；
+函式 7,182、switch 236、missing 909、五樣本 arg 739/1,969=37.5%）。
+只讀偽 C 文本與 samples 原始位元組（靜態分析、絕不執行樣本），
+不改主程式 work/win16_decompiler.py、不打包、不上 GitHub。
+推定一律明標；呈現降級（switch 口徑、邊界 alias）與正確性修正
+（型別證據、missing 歸屬標註）分開計；missing 不 force-emit，
+除非證據強（本輪結論：仍無一支達 force-emit 門檻，見分類）。
+
+四項深化（相對 r27 proto_queue）：
+1. missing resolvable：r27 分級 43（r26 口徑）→ r27 輸出口徑 45
+   （proc_start 31＋label_other 14），逐支分類 switch handler /
+   loop-head 邊界切分 / 相鄰 tail jump / 不可靠重疊 / 位址回捲疑似，
+   證據含 owner 呼叫者、NE relocation 目標、匯出、共享 bp 變數、
+   owner frame=0 卻用 bp 變數（共享 frame）、距離與連續性。
+2. switch 236→162 方向：證明口徑地板（全降 cmp/sub 非 WM 47 支
+   也只到 189，jump_table 165＋WM 22＋unannotated 2 不可降），
+   ≤7 cohort 15 支可讀性量化（行數差、分支數、dowhile 比例、
+   expr 長度）對照已套用 ≤6 cohort 與 8-9／>=10 cohort。
+3. 型別 arg：修正 r27 強證據兩處缺陷——(a) 簽名解析被註解括號
+   打斷（parse_params 五樣本只解析 1,900/1,969 參數），(b) FAR
+   PASCAL 呼叫參數順序未反轉（_r19t 有反轉、r27 原型沒有）；
+   加 expr 證據（&已型別變數、字串字面值、語意 cast；寬度 cast
+   與 &int 依對照組排除）、型別正規化（LPSTR~char*、WORD~UINT）、
+   struct 變數裸傳→struct*。support>=2 迭代套用，對照組分層驗證；
+   support=1 分 handle/ptr/scalar 三類對照，不混入強證據。
+4. 邊界 alias 59：新增 NE relocation 內部目標判準（9/59 為
+   relocation 目標＝已證實被 far pointer 引用，必須排除）、
+   不可靠容器排除（12/59 容器 >32K 或 arg/frame 異常，含
+   push bp;mov bp,sp 真入口 2 支）、入口位元組型樣 tier
+   （8cd890/8cd090/45558b＋same_end＋可靠容器＋非 relocation，
+   22 支；alt_caller 負對照同判準命中 1/507）。
+
+重跑：python3 proto_queue.py（寫 量化28_queue.json 並印摘要）
+測試：python3 -m unittest proto_queue_test -v
+"""
+import collections
+import json
+import os
+import re
+import statistics
+import struct
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.expanduser("~/workspace/win16_decompiler")
+import importlib.util  # noqa: E402
+
+pq27 = _PQ27
+
+OURS_OUT = os.path.join(ROOT, "reports/round27/ours_out")
+TYPE_SAMPLES = pq27.TYPE_SAMPLES
+
+
+# ---------------------------------------------------------------- NE relocation
+def ne_reloc_targets(data):
+    """NE relocation 內部目標 {(seg, off)}：far pointer 引用證據。
+
+    segment flags & 0x0100 者，segment 資料尾端有 relocation 表
+    （count u16＋每筆 8B：type, flags, offset, a, b）；flags&3==0
+    為 internal reference，a=segment（0xFF 為 movable entry，跳過）、
+    b=offset。靜態解析，不執行樣本。
+    """
+    out = set()
+    for s in pq27.parse_ne_segments(data):
+        if not (s["flags"] & 0x0100):
+            continue
+        o = s["file_off"] + s["length"]
+        if o + 2 > len(data):
+            continue
+        cnt = struct.unpack_from("<H", data, o)[0]
+        o += 2
+        for _ in range(cnt):
+            if o + 8 > len(data):
+                break
+            _typ, fl, _off, a, b = struct.unpack_from("<BBHHH", data, o)
+            o += 8
+            if (fl & 3) == 0 and a != 0xFF:
+                out.add((a, b))
+    return out
+
+
+def load_reloc_targets(ours):
+    rel = {r["file"]: r.get("rel") for r in ours if r.get("ok")}
+    out = {}
+    for fname, r in rel.items():
+        if r:
+            with open(os.path.join(ROOT, r), "rb") as fh:
+                out[fname] = ne_reloc_targets(fh.read())
+    return out
+
+
+# ---------------------------------------------------------------- switch
+def _switch_rows(funcs):
+    rows = []
+    for f in funcs:
+        for s in pq27.parse_switches(f["code"]):
+            rows.append({**s, "file": f["file"], "func": f["name"],
+                         "before": f["code"][:s["start"]]})
+    return rows
+
+
+def _transform_kind(sw):
+    pre, _ = pq27.case_parts(sw["body"])
+    flags = (pq27.pre_case_flag_decls(pre)
+             if pq27._strip_sc(pre).strip() else [])
+    allow = bool(flags) and not any(x in sw["before"] for x in flags)
+    return pq27.switch_transform27(sw, allow_pre_hoist=allow)
+
+
+def readability_cohort(sws):
+    """可讀性代理指標：行數差、分支（group）數、dowhile 比例、expr 長。"""
+    rows = []
+    for s in sws:
+        _pre, parts = pq27.case_parts(s["body"])
+        groups = sum(1 for lab, b in parts if b.strip() or lab == "default")
+        out, kind = _transform_kind(s)
+        orig = s["body"].count("\n") + 2
+        rows.append(dict(cases=len(s["cases"]), groups=groups, orig=orig,
+                         new=(out.count("\n") + 1) if out else None,
+                         kind=kind, expr_len=len(s["expr"]),
+                         default=bool(s["default"])))
+    if not rows:
+        return dict(n=0)
+
+    def med(k):
+        v = [r[k] for r in rows if r[k] is not None]
+        return round(statistics.median(v), 1) if v else None
+
+    def mean(k):
+        v = [r[k] for r in rows if r[k] is not None]
+        return round(statistics.mean(v), 1) if v else None
+
+    return dict(
+        n=len(rows), cases_med=med("cases"), groups_med=med("groups"),
+        groups_mean=mean("groups"), orig_lines_med=med("orig"),
+        orig_lines_mean=mean("orig"), new_lines_med=med("new"),
+        new_lines_mean=mean("new"),
+        line_delta_total=sum(r["new"] - r["orig"] for r in rows
+                             if r["new"] is not None),
+        kinds=dict(collections.Counter(r["kind"] for r in rows)),
+        dowhile=sum(1 for r in rows if r["kind"].startswith("dowhile")),
+        default=sum(r["default"] for r in rows),
+        expr_len_med=med("expr_len"),
+        transformable=sum(1 for r in rows if r["new"] is not None),
+    )
+
+
+def measure_switch28(funcs, funcs_r26):
+    sws = _switch_rows(funcs)
+    total = len(sws)
+    by_kind = collections.Counter(s["kind"] for s in sws)
+    wm = [s for s in sws if pq27.has_wm_case(s)]
+    cmp_sub_nonwm = [s for s in sws
+                     if s["kind"] in ("cmp_chain", "sub_chain")
+                     and not pq27.has_wm_case(s)]
+    tiers = {}
+    for mx in (7, 8, 9, 12):
+        elig = [s for s in sws if pq27.downgrade_eligible27(
+            s, mx, func_before=s["before"])]
+        tiers["cmp+sub<=%d" % mx] = dict(
+            eligible=len(elig), switch_after=total - len(elig),
+            cases_preserved=sum(len(s["cases"]) for s in elig))
+    floor = total - len(cmp_sub_nonwm)
+    # ≤7 逐函式套用稽核（同 r27 口徑）
+    per_file, audit_fail = {}, 0
+    tot_stats = collections.Counter()
+    for f in funcs:
+        new_code, st = pq27.apply_switch_downgrade27(f["code"], max_cases=7)
+        if not st:
+            continue
+        tot_stats.update(st)
+        pf = per_file.setdefault(f["file"], collections.Counter())
+        pf["downgraded"] += sum(
+            v for k, v in st.items()
+            if k.startswith("switch_downgraded27_"))
+        lost = pq27.audit_lost(f["code"], new_code)
+        pf["goto_delta"] += lost["goto_delta"]
+        pf["returns_delta"] += lost["returns_delta"]
+        if lost["callees"] or lost["strings"]:
+            audit_fail += 1
+        for s in pq27.parse_switches(f["code"]):
+            if pq27.downgrade_eligible27(s, 7,
+                                         func_before=f["code"][:s["start"]]):
+                for c in s["cases"]:
+                    if "%s == %s" % (s["expr"], c) not in new_code:
+                        audit_fail += 1
+        if (sum(1 for s in pq27.parse_switches(f["code"])
+                if pq27.has_wm_case(s))
+                != sum(1 for s in pq27.parse_switches(new_code)
+                       if pq27.has_wm_case(s))):
+            audit_fail += 1
+    # cohort 對照：r26 已套用 ≤6 vs r27 剩餘 =7 / 8-9 / >=10 / jump<=6 / WM
+    sws26 = _switch_rows(funcs_r26)
+    cohorts = {
+        "r26_applied_le6": readability_cohort(
+            [s for s in sws26 if pq27.downgrade_eligible27(
+                s, 6, func_before=s["before"])]),
+        "r27_eq7": readability_cohort(
+            [s for s in cmp_sub_nonwm if len(s["cases"]) == 7]),
+        "r27_8_9": readability_cohort(
+            [s for s in cmp_sub_nonwm if 8 <= len(s["cases"]) <= 9]),
+        "r27_ge10": readability_cohort(
+            [s for s in cmp_sub_nonwm if len(s["cases"]) >= 10]),
+        "r27_jump_table_le6_not_downgraded": readability_cohort(
+            [s for s in sws if s["kind"] == "jump_table"
+             and len(s["cases"]) <= 6]),
+        "r27_wm_cmp_sub_retained": readability_cohort(
+            [s for s in sws if s["kind"] in ("cmp_chain", "sub_chain")
+             and pq27.has_wm_case(s)]),
+    }
+    eq7_detail = [dict(file=s["file"], func=s["func"], kind=s["kind"],
+                       cases=len(s["cases"]), expr=s["expr"],
+                       body_lines=s["body"].count("\n") + 1,
+                       transform=_transform_kind(s)[1])
+                  for s in cmp_sub_nonwm if len(s["cases"]) == 7]
+    return dict(
+        denominator="r27 ours_out 29 檔偽 C 文本 switch 總數 %d" % total,
+        total=total, by_kind=dict(by_kind),
+        wm_retained=len(wm),
+        wm_by_kind=dict(collections.Counter(s["kind"] for s in wm)),
+        ghidra_switch=162,
+        cmp_sub_nonwm_remaining=len(cmp_sub_nonwm),
+        cmp_sub_nonwm_case_dist=dict(sorted(collections.Counter(
+            len(s["cases"]) for s in cmp_sub_nonwm).items())),
+        floor_if_all_cmp_sub_nonwm_downgraded=floor,
+        floor_note="地板 %d = jump_table %d＋WM cmp/sub %d＋unannotated %d；"
+                   "全降推定鏈仍高於 Ghidra 162，差距為真 jump table "
+                   "與 WM_ 訊息分派保留，非推定鏈口徑；硬追 162 須降 "
+                   "jump_table/WM，語意與可讀性皆倒退，不建議" % (
+                       floor, by_kind["jump_table"],
+                       sum(1 for s in wm
+                           if s["kind"] in ("cmp_chain", "sub_chain")),
+                       by_kind["unannotated"]),
+        tiers=tiers,
+        cohorts=cohorts,
+        eq7_detail=eq7_detail,
+        apply_le7_stats=dict(tot_stats),
+        apply_le7_per_file={k: dict(v) for k, v in sorted(per_file.items())},
+        audit_fail=audit_fail,
+        note="呈現降級（非正確性修正）；≤7 cohort 可讀性不劣於已套用 "
+             "≤6 cohort（見 cohorts：行數中位數更小、dowhile 比例更低、"
+             "expr 更短），建議整合 max_cases 6→7（236→221）；"
+             "8-9 亦可轉但分支中位數與行數上升，列待拍板不預設",
+    )
+
+
+# ---------------------------------------------------------------- 型別
+CANON = {"LPSTR": "char*", "LPCSTR": "char*", "WORD": "UINT",
+         "unsigned short": "UINT", "signed short": "short"}
+WIDTH_CASTS = {"signed char", "unsigned char", "signed short",
+               "unsigned short", "char", "BYTE", "short", "signed",
+               "unsigned", "int", "UINT", "WORD", "long", "LONG"}
+
+
+def canon(t):
+    return CANON.get(t, t)
+
+
+def agree_type(ev, pt):
+    if canon(ev) == canon(pt):
+        return True
+    if ev == "void FAR*" and pt.endswith("FAR*"):
+        return True
+    if pt == "void FAR*" and ev.endswith("FAR*"):
+        return True
+    if ev == "HANDLE" and pt.startswith("H"):
+        return True
+    if pt == "HANDLE" and ev.startswith("H"):
+        return True
+    if ev.endswith("*") and pt == ev[:-1] + " FAR*":
+        return True
+    if pt.endswith("*") and ev == pt[:-1] + " FAR*":
+        return True
+    return False
+
+
+def parse_sig(code):
+    """穩健簽名解析：先去註解（註解含括號會打斷 r27 parse_params）。
+
+    回傳 (conv, [(type, name), ...])；conv 為 FAR PASCAL / NEAR / None。
+    """
+    head = pq27.strip_comments(code.split("\n{")[0])
+    m = re.search(r"(FAR PASCAL|NEAR)\s+(\S+)\s+(\S+)\((.*)\)\s*$",
+                  head, re.S)
+    if not m:
+        return None, []
+    inside = m.group(4).strip()
+    params = []
+    if inside and inside != "void":
+        for p in pq27.split_args(inside):
+            mm = re.match(r"(.+?)\s+([A-Za-z_]\w*)$", p.strip())
+            if mm:
+                params.append((mm.group(1).strip(), mm.group(2)))
+    return m.group(1), params
+
+
+def vars_of(code, params):
+    out = {n: t for t, n in params}
+    for line in code.splitlines():
+        if "[bp-" in line:
+            mm = re.match(r"\s+([A-Za-z_][\w *]*?)\s+([A-Za-z_]\w*)\s*;",
+                          line)
+            if mm:
+                out[mm.group(2)] = mm.group(1).strip()
+    return out
+
+
+def line_calls(code, names):
+    """逐行呼叫點（跳過簽名 head，避免把簽名本身當自呼叫）。"""
+    lines = code.splitlines()
+    start = 0
+    for i, l in enumerate(lines):
+        if l.strip() == "{":
+            start = i + 1
+            break
+    out = []
+    for line in lines[start:]:
+        if "(" not in line:
+            continue
+        s = re.sub(r"/\*.*?\*/", "", line)
+        for m in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", s):
+            if m.group(1) not in names:
+                continue
+            d, j = 1, m.end()
+            while j < len(s) and d:
+                if s[j] == "(":
+                    d += 1
+                elif s[j] == ")":
+                    d -= 1
+                j += 1
+            if d:
+                continue
+            inside = s[m.end():j - 1]
+            out.append((m.group(1),
+                        pq27.split_args(inside) if inside.strip() else []))
+    return out
+
+
+def expr_evidence(arg, vs):
+    """呼叫端引數 → (型別, 來源) 或 (None, None)。
+
+    bare 已型別變數；&已型別變數→型別*；字串字面值→LPSTR；
+    語意 cast（handle/指標類）。寬度 cast、&int、struct 變數裸傳
+    依對照組排除（bare_struct 對照一致 0/15，far ptr 槽位拆分
+    使裸 struct 名對不準參數槽），見 measure_types28。
+    """
+    a = arg.strip()
+    if a in vs and pq27._typed(vs[a]):
+        t = vs[a]
+        if re.fullmatch(r"[A-Z][A-Z0-9_]+", t) \
+                and not re.fullmatch(r"H[A-Z]+", t) \
+                and t not in ("UINT", "WORD", "DWORD", "LONG", "BOOL",
+                              "BYTE", "LPARAM", "WPARAM", "COLORREF",
+                              "ATOM", "HANDLE", "LPSTR", "LPCSTR",
+                              "LPVOID", "FARPROC"):
+            return None, None
+        return t, "bare"
+    m = re.fullmatch(r"\(\s*([A-Za-z][\w ]*?\*?)\s*\)\s*(.+)", a)
+    if m and pq27._typed(m.group(1).strip()) \
+            and m.group(1).strip() not in WIDTH_CASTS:
+        return m.group(1).strip(), "cast_semantic"
+    if a.startswith('"'):
+        return "LPSTR", "string"
+    if re.fullmatch(r"&[A-Za-z_]\w*", a) and a[1:] in vs \
+            and pq27._typed(vs[a[1:]]):
+        return vs[a[1:]] + "*", "addr_typed"
+    return None, None
+
+
+def type_class(t):
+    if t.endswith("*") or t in ("LPSTR", "LPCSTR", "FARPROC"):
+        return "ptr"
+    if t.startswith("H"):
+        return "handle"
+    return "scalar"
+
+
+def _prepare(fs):
+    names = {f["name"] for f in fs}
+    for f in fs:
+        if "_conv" not in f:
+            f["_conv"], f["_params"] = parse_sig(f["code"])
+            f["_vars"] = vars_of(f["code"], f["_params"])
+            f["_calls"] = line_calls(f["code"], names)
+    return names
+
+
+def strong_candidates28(fs, applied=None):
+    """exact arity＋FAR PASCAL 反轉＋expr 證據的候選與對照組。
+
+    applied {(func,param): type} 已套用型別（迭代用，覆寫簽名型別
+    與呼叫端變數型別）。回傳 (cand, ctrl)：cand {(func,param):
+    (type, support, distinct_callers, sources)} 僅正規化後單一型別；
+    ctrl 為參數已型別時的一致率（分 support 與型別類）。
+    """
+    applied = applied or {}
+    _prepare(fs)
+    sig, conv = {}, {}
+    for f in fs:
+        sig[f["name"]] = [(applied.get((f["name"], pn), pt), pn)
+                          for pt, pn in f["_params"]]
+        conv[f["name"]] = f["_conv"]
+    namecnt = collections.Counter(f["name"] for f in fs)
+    ev = collections.defaultdict(lambda: collections.defaultdict(list))
+    for f in fs:
+        vs = dict(f["_vars"])
+        for pt, pn in sig[f["name"]]:
+            vs[pn] = pt
+        for callee, args in f["_calls"]:
+            if namecnt[callee] != 1 or callee == f["name"]:
+                continue
+            params = sig[callee]
+            if len(args) != len(params):
+                continue
+            aligned = list(reversed(args)) if conv[callee] == "FAR PASCAL" \
+                else args
+            for (pt, pn), a in zip(params, aligned):
+                typ, src = expr_evidence(a, vs)
+                if typ and pq27._typed(typ):
+                    ev[(callee, pn, pt)][canon(typ)].append(
+                        (f["name"], src, typ))
+    cand, ctrl = {}, collections.defaultdict(collections.Counter)
+    for (callee, pn, pt), d in ev.items():
+        total = sum(len(v) for v in d.values())
+        if pt == "int":
+            if len(d) == 1:
+                t = next(iter(d))
+                cand[(callee, pn)] = (
+                    t, total, len(set(x for x, _s, _t in d[t])),
+                    dict(collections.Counter(s for _x, s, _t in d[t])))
+        else:
+            agree = len(d) == 1 and agree_type(next(iter(d)), pt)
+            key = "agree" if agree else "disagree"
+            ctrl["all"][key] += 1
+            ctrl["ge2" if total >= 2 else "eq1"][key] += 1
+            ctrl[type_class(pt)][key] += 1
+            ctrl["%s_%s" % (type_class(pt),
+                             "ge2" if total >= 2 else "eq1")][key] += 1
+            if total >= 2:
+                distinct = len(set(x for v in d.values()
+                                   for x, _s, _t in v))
+                ctrl["%s_ge2_%s" % (type_class(pt),
+                                     "distinct" if distinct >= 2
+                                     else "same_caller")][key] += 1
+            for s in set(s for v in d.values() for _x, s, _t in v):
+                ctrl["src_" + s][key] += 1
+    return cand, ctrl
+
+
+def apply_strong28(fs, min_support=2):
+    """迭代套用 support>=min_support 且 ptr/handle 類至不動點。
+
+    scalar 類對照一致率約七成（distinct/same_caller 皆然），
+    列候選不套用。只改簽名行，回傳明細。
+    """
+    applied, detail, ctrl0 = {}, [], None
+    for rnd in range(1, 11):
+        cand, ctrl = strong_candidates28(fs, applied)
+        if rnd == 1:
+            ctrl0 = ctrl
+        new = {k: v for k, v in cand.items()
+               if v[1] >= min_support and k not in applied
+               and type_class(v[0]) in ("ptr", "handle")}
+        if not new:
+            break
+        for (func, param), (typ, support, distinct, sources) in \
+                sorted(new.items()):
+            applied[(func, param)] = typ
+            detail.append(dict(func=func, param=param, type=typ,
+                               support=support,
+                               distinct_callers=distinct,
+                               sources=sources, round=rnd,
+                               tier=("distinct_caller" if distinct >= 2
+                                     else "same_caller_multi_site")))
+    # 文本套用＋稽核（僅簽名行、遺失 0）
+    by_name = {f["name"]: f for f in fs}
+    audit_fail = 0
+    for (func, param), typ in applied.items():
+        f = by_name[func]
+        head, sep, rest = f["code"].partition("\n{")
+        new_head, nsub = re.subn(r"\bint\s+" + re.escape(param) + r"\b",
+                                 typ + " " + param, head, count=1)
+        if nsub != 1:
+            audit_fail += 1
+            continue
+        new_code = new_head + sep + rest
+        lost = pq27.audit_lost(f["code"], new_code)
+        if lost["callees"] or lost["strings"] or lost["returns_delta"] \
+                or lost["goto_delta"] or lost["switch_delta"]:
+            audit_fail += 1
+        bl, al = f["code"].splitlines(), new_code.splitlines()
+        if len(bl) != len(al) or sum(1 for x, y in zip(bl, al)
+                                     if x != y) != 1:
+            audit_fail += 1
+    return applied, detail, ctrl0, audit_fail
+
+
+def measure_types28(funcs, ours):
+    byfile = collections.defaultdict(list)
+    for f in funcs:
+        byfile[f["file"]].append(f)
+    per_file, ctrl_all, ctrl_five = {}, \
+        collections.defaultdict(collections.Counter), \
+        collections.defaultdict(collections.Counter)
+    eq1_by_class = collections.Counter()
+    eq1_five_by_class = collections.Counter()
+    audit_fail = 0
+    for fname in sorted(byfile):
+        fs = byfile[fname]
+        cand1, _ = strong_candidates28(fs)
+        for (_func, _param), (typ, support, _d, _s) in cand1.items():
+            if support == 1:
+                eq1_by_class[type_class(typ)] += 1
+                if fname in TYPE_SAMPLES:
+                    eq1_five_by_class[type_class(typ)] += 1
+        applied, detail, ctrl, af = apply_strong28(fs)
+        audit_fail += af
+        for k, v in ctrl.items():
+            ctrl_all[k].update(v)
+            if fname in TYPE_SAMPLES:
+                ctrl_five[k].update(v)
+        if detail or cand1:
+            per_file[fname] = dict(
+                candidates_round1=len(cand1),
+                applied=len(applied), detail=detail)
+    five = [o for o in ours if o.get("type_coverage")]
+    at = sum(o["type_coverage"]["arg_typed"] for o in five)
+    atot = sum(o["type_coverage"]["arg_total"] for o in five)
+    lt = sum(o["type_coverage"]["local_typed"] for o in five)
+    ltot = sum(o["type_coverage"]["local_total"] for o in five)
+    five_applied = sum(per_file.get(f, {}).get("applied", 0)
+                       for f in TYPE_SAMPLES)
+    all_applied = sum(v["applied"] for v in per_file.values())
+    # 簽名解析分母對帳：穩健解析 vs r27 parse_params
+    parsed_new = parsed_old = 0
+    for fname in TYPE_SAMPLES:
+        for f in byfile[fname]:
+            _prepare(byfile[fname])
+            parsed_new += len(f["_params"])
+            parsed_old += len(pq27.parse_params(f["code"]))
+
+    def rate(c):
+        a, d = c.get("agree", 0), c.get("disagree", 0)
+        return dict(agree=a, disagree=d,
+                    rate=round(a / (a + d), 3) if a + d else None)
+
+    return dict(
+        denominator="五樣本 arg %d/%d（r27 type_coverage 口徑）；"
+                    "local %d/%d 不變" % (at, atot, lt, ltot),
+        arg_before="%d/%d=%.2f%%" % (at, atot, 100 * at / atot),
+        five_applied=five_applied,
+        arg_after_five="%d/%d=%.2f%%" % (at + five_applied, atot,
+                                         100 * (at + five_applied) / atot),
+        all29_applied=all_applied,
+        signature_parse_five=dict(robust=parsed_new, r27_parse_params=parsed_old,
+                                  denominator=atot),
+        control_all29={k: rate(v) for k, v in sorted(ctrl_all.items())},
+        control_five={k: rate(v) for k, v in sorted(ctrl_five.items())},
+        eq1_candidates_by_class=dict(eq1_by_class),
+        eq1_candidates_five_by_class=dict(eq1_five_by_class),
+        per_file=per_file,
+        audit_fail=audit_fail,
+        note="正確性修正（推定明標）：exact arity＋FAR PASCAL 反轉＋"
+             "expr 證據＋正規化，support>=2 且 ptr/handle 迭代套用；"
+             "scalar support>=2 與 support=1 不套用"
+             "（scalar 對照一致率低，handle/ptr 較高但五樣本增益小，"
+             "列候選不混入強證據）；arity 不符的對齊猜測（drop seg/"
+             "suffix/prefix）對照一致率皆下降，已排除；跨檔同名學習"
+             "與 caller 證據衝突（far ptr 槽位拆分），已排除",
+    )
+
+
+# ---------------------------------------------------------------- 邊界
+PATTERN_ENTRY = {"8cd890", "8cd090", "45558b"}
+
+
+def container_reliable(f):
+    c = f["container"]
+    return bool(c) and c["end"] - c["start"] <= 32768 \
+        and (c["arg_bytes"] or 0) <= 64 and (c["frame"] or 0) <= 512
+
+
+def alias_tier28(f):
+    """邊界 alias 分層（呈現降級、可逆；非證明非入口）。
+
+    前提：r27 downgrade candidate。relocation 目標＝已證實被引用，
+    排除；不可靠容器排除；入口型樣＋same_end 為 tier A；
+    其餘可靠者 tier B 僅候選。
+    """
+    if not pq27.boundary_downgrade_candidate27(f):
+        return None
+    if f.get("reloc_target"):
+        return "excluded_reloc_proven_referenced"
+    if not container_reliable(f):
+        return "excluded_unreliable_container"
+    if f.get("entry_bytes") in PATTERN_ENTRY \
+            and f["end"] == f["container"]["end"]:
+        return "tier_a_pattern_same_end"
+    return "tier_b_candidate_only"
+
+
+def measure_boundaries28(funcs, ours):
+    pq27.annotate_boundaries(funcs, ours)
+    reloc = load_reloc_targets(ours)
+    for f in funcs:
+        f["_cat27"] = pq27.boundary_category27(f)
+        f["reloc_target"] = (f["seg"], f["start"]) in reloc.get(
+            f["file"], set())
+    cats = collections.Counter(f["_cat27"] for f in funcs)
+    alias = [f for f in funcs if pq27.boundary_downgrade_candidate27(f)]
+    tiers = collections.Counter(alias_tier28(f) for f in alias)
+    alt = [f for f in funcs if f["_cat27"] in (
+        "alt_nested_caller", "alt_shared_tail_caller")]
+    review = [f for f in funcs if f["_cat27"] in (
+        "contained_named_no_caller", "contained_unnamed_no_caller_tiny",
+        "contained_unnamed_no_caller_big")]
+
+    def pattern_pred(f):
+        return bool(f["container"]) \
+            and f.get("entry_bytes") in PATTERN_ENTRY \
+            and f["end"] == f["container"]["end"] \
+            and container_reliable(f) and not f.get("reloc_target")
+
+    return dict(
+        denominator="r27 ours_out 29 檔函式總數 %d（Ghidra 6,020）"
+                    % len(funcs),
+        categories=dict(cats.most_common()),
+        categories_sum=sum(cats.values()),
+        review_queue=len(review),
+        alias59=len(alias),
+        alias_tiers=dict(tiers),
+        alias_tier_a_detail=[dict(file=f["file"], name=f["name"],
+                                  container=f["container"]["name"],
+                                  entry=f["entry_bytes"],
+                                  offset=f["start"] - f["container"]["start"])
+                             for f in alias
+                             if alias_tier28(f) == "tier_a_pattern_same_end"],
+        excluded_reloc_detail=[dict(file=f["file"], name=f["name"])
+                               for f in alias if f["reloc_target"]],
+        reloc_targets_by_file={k: len(v) for k, v in sorted(reloc.items())
+                               if v},
+        reloc_hit=dict(
+            alias59=sum(1 for f in alias if f["reloc_target"]),
+            review200=sum(1 for f in review if f["reloc_target"]),
+            alt507=sum(1 for f in alt if f["reloc_target"]),
+            primary=sum(1 for f in funcs
+                        if f["_cat27"] == "primary_noncontained"
+                        and f["reloc_target"])),
+        control_alt_pattern_hit=sum(1 for f in alt if pattern_pred(f)),
+        control_alt_n=len(alt),
+        safe_auto_downgrade_proven_nonentry=0,
+        note="呈現降級（alias 併入容器、保留原名標籤與位址註解、可逆）"
+             "非刪除；tier A 型樣為 alternate-entry/重複解碼型樣"
+             "（mov ax,ds;nop 或 inc bp;push bp 開頭、與容器同尾），"
+             "alt 負對照命中率極低；relocation 目標 9 支已證實被 "
+             "far pointer 引用、不可 alias；不可靠容器 12 支（PRE2 "
+             "巨型重疊容器 10＋JAZZSETUP 真入口 2）排除；"
+             "safe_auto_downgrade（證明非入口）仍維持 0",
+    )
+
+
+# ---------------------------------------------------------------- missing
+def _bp_vars(code):
+    return set(re.findall(r"\b(?:var|arg)_[0-9A-Fa-f]+\b", code))
+
+
+def classify_resolvable(src, ea, cat, ctx, owners):
+    """resolvable 逐支分類；回傳 (class, 證據 dict)。不 force-emit。"""
+    owner = min(owners, key=lambda x: (x["end"] or 0) - x["start"]) \
+        if owners else None
+    ev = dict(owners=len(owners), ctx=ctx, dist=ea - src["start"])
+    if owner is None:
+        return "no_owner", ev
+    ev.update(owner=owner["name"], owner_callers=owner.get("callers"),
+              owner_reloc=bool(owner.get("reloc_target")),
+              owner_exported=bool(owner.get("exported")),
+              owner_insns=owner["insns"],
+              shared_bp=len(_bp_vars(src["code"]) & _bp_vars(owner["code"])),
+              owner_frame=owner["frame"], src_frame=src["frame"],
+              contiguous=owner["start"] == src["end"])
+    # 位址回捲疑似：16-bit ea 對 >64K 線性位址的 proc 匹配不可靠
+    # （source 與 owner 落在不同 64K window，或距離超過半段）
+    if abs(ev["dist"]) > 32768 \
+            or (src["start"] > 0xFFFF) != (owner["start"] > 0xFFFF):
+        return "address_wrap_suspect", ev
+    if len(owners) > 1 or (owner["end"] - owner["start"] > 32768) \
+            or (src["end"] - src["start"] > 32768) \
+            or (src["arg_bytes"] or 0) > 64 \
+            or owner["insns"] > 1000 \
+            or src["start"] < ea < src["end"]:
+        return "unreliable_overlap", ev
+    if ctx == "case":
+        if (owner.get("callers") or 0) == 0 and not ev["owner_reloc"] \
+                and not ev["owner_exported"]:
+            return "switch_handler_fragment", ev
+        return "switch_handler_referenced", ev
+    if ev["dist"] < 0 and abs(ev["dist"]) <= 128:
+        return "loop_head_boundary_split", ev
+    if ev["contiguous"]:
+        return "adjacent_tail_jump", ev
+    return "other_near", ev
+
+
+def measure_missing28(funcs, ours):
+    # 邊界標註（callers/exported）與 relocation 目標供 owner 證據
+    if "_cat27" not in funcs[0]:
+        pq27.annotate_boundaries(funcs, ours)
+        reloc = load_reloc_targets(ours)
+        for f in funcs:
+            f["_cat27"] = pq27.boundary_category27(f)
+            f["reloc_target"] = (f["seg"], f["start"]) in reloc.get(
+                f["file"], set())
+    byfile = collections.defaultdict(list)
+    for f in funcs:
+        byfile[f["file"]].append(f)
+    cats = collections.Counter()
+    rows = []
+    for fname in sorted(byfile):
+        fs = byfile[fname]
+        starts = {(f["seg"], f["start"]): f for f in fs}
+        labels = collections.defaultdict(list)
+        for f in fs:
+            for x in re.findall(r"(?m)^\s*(L_[0-9A-Fa-f]+):", f["code"]):
+                labels[(f["seg"], int(x[2:], 16))].append(f)
+        for f in fs:
+            lines = f["code"].splitlines()
+            for i, line in enumerate(lines):
+                m = re.search(r"未解跳躍 L_([0-9A-Fa-f]+)"
+                              r"(?: -> (\S+?))?（([^，）]+)", line)
+                if not m:
+                    continue
+                cats[m.group(3)] += 1
+                if m.group(3) not in ("proc_start", "label_other"):
+                    continue
+                ea = int(m.group(1), 16)
+                owners = labels.get((f["seg"], ea), []) \
+                    if m.group(3) == "label_other" else \
+                    ([starts[(f["seg"], ea)]]
+                     if (f["seg"], ea) in starts else [])
+                prev = " | ".join(lines[max(0, i - 3):i])
+                ctx = "case" if ("case " in line or "case " in prev) \
+                    else "plain"
+                cls, ev = classify_resolvable(f, ea, m.group(3), ctx, owners)
+                rows.append(dict(file=fname, src=f["name"], ea=hex(ea),
+                                 cat=m.group(3), cls=cls, **ev))
+    classes = collections.Counter(r["cls"] for r in rows)
+    merge_owners = sorted({(r["file"], r["owner"]) for r in rows
+                           if r["cls"] in ("switch_handler_fragment",
+                                           "loop_head_boundary_split")})
+    return dict(
+        denominator="r27 ours_out 未解跳躍 %d（kept 308＋marked 601 "
+                    "口徑同 r27）；resolvable 本輪口徑 %d"
+                    "（r27 分級以 r26 輸出計 43，差異為基線推進明標）"
+                    % (sum(cats.values()), len(rows)),
+        categories=dict(cats.most_common()),
+        categories_sum=sum(cats.values()),
+        resolvable=len(rows),
+        resolvable_by_cat=dict(collections.Counter(r["cat"] for r in rows)),
+        classes=dict(classes),
+        merge_candidate_owners=len(merge_owners),
+        merge_candidate_detail=[list(x) for x in merge_owners],
+        force_emit=0,
+        detail=rows,
+        note="歸屬證據標註（非降級）：switch handler fragment 與 "
+             "loop-head 邊界切分 owner 無呼叫者/非 relocation/非匯出，"
+             "為邊界合併候選（合併後才可在同一 proc 內 emit goto "
+             "label）；單獨 force-emit 跨函式 goto/call 仍不做"
+             "（handler 共享 source frame、引數不在堆疊介面）；"
+             "unreliable_overlap（PRE2 巨型重疊 proc）與 "
+             "address_wrap_suspect（16-bit ea 對 >64K 線性位址）"
+             "維持未解標註",
+    )
+
+
+# ---------------------------------------------------------------- 主量測
+def main():
+    funcs = pq27.load_funcs(OURS_OUT)
+    ours = pq27.load_ours(OURS_OUT)
+    funcs_r26 = pq27.load_funcs(os.path.join(ROOT, "reports/round26/ours_out"))
+    result = dict(
+        round=28, lane="C_queue",
+        baseline="r27 ours_out（29 成功、NSSHAFT.exe PE 拒絕明標；"
+                 "函式 7,182、switch 236、missing 909、arg 739/1,969）",
+        switch=measure_switch28(funcs, funcs_r26),
+        types=measure_types28(funcs, ours),
+        boundaries=measure_boundaries28(funcs, ours),
+        missing=measure_missing28(funcs, ours),
+    )
+    out_path = os.path.join(HERE, "量化28_queue.json")
+    with open(out_path, "w", encoding="utf-8") as fh:
+        json.dump(result, fh, ensure_ascii=False, indent=1)
+    sw, ty, bd, mi = (result["switch"], result["types"],
+                      result["boundaries"], result["missing"])
+    print("switch", sw["total"], sw["by_kind"], "floor",
+          sw["floor_if_all_cmp_sub_nonwm_downgraded"], "tiers", sw["tiers"],
+          "audit_fail", sw["audit_fail"])
+    print(" cohorts", {k: (v["n"], v["orig_lines_med"], v["dowhile"])
+                       for k, v in sw["cohorts"].items()})
+    print("types arg", ty["arg_before"], "->", ty["arg_after_five"],
+          "five_applied", ty["five_applied"], "all29", ty["all29_applied"],
+          "audit_fail", ty["audit_fail"])
+    print(" control ge2", ty["control_all29"].get("ge2"),
+          "eq1", ty["control_all29"].get("eq1"),
+          "eq1 cand by class", ty["eq1_candidates_by_class"])
+    print("boundaries alias", bd["alias59"], bd["alias_tiers"],
+          "reloc_hit", bd["reloc_hit"],
+          "alt pattern control", bd["control_alt_pattern_hit"],
+          "/", bd["control_alt_n"])
+    print("missing total", mi["categories_sum"], "resolvable",
+          mi["resolvable"], mi["classes"], "merge owners",
+          mi["merge_candidate_owners"], "force_emit", mi["force_emit"])
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+_R28_SRC_UNSOLVABLE = r'''#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Win16 反編譯器第二十八輪 B 路原型：完全不能解項順攻。
+
+只寫 reports/round28/，不改主程式 work/win16_decompiler.py、不改
+original/。樣本只靜態分析、絕不執行；不猜名、推定明標。
+程度分級：完整/可用/實驗/僅偵測/未支援（PE 維持拒絕明標不做）。
+VB4 16 支樣本重取至 /tmp/vb4samples_r21/exe（fetch_samples.py；
+NVFOIL 鏡像改 https 下載），SHA-256 與 round22 results.json 16/16 吻合，
+不打包。
+
+本輪新證據（逐項）：
+1. VB4 事件接線：尾文法形狀 1301/1301 已完，本輪查索引/接線證據——
+   (a) ff 在屬性流內部大量出現（非專屬終止符），尾 ff<a><v> 更像
+       「最後一個屬性」而非事件索引表（推定，量化內部 ff 分佈）；
+   (b) 控件屬性流前綴文法：類別頭後幾何 u16x4（非 caption-first 類）
+       與 caption 長度前綴（CommandButton/Menu）逐類驗證率；
+   (c) 尾 v 共享/重複與選單 v 互異量化（v 非逐控件唯一索引反證）；
+   (d) stub 群組 vs 表單記錄 vs 段配對分母。事件接線維持僅偵測。
+2. VB4 opcode 語意分組：以「後隨 token 行為」分組——operand-next 型
+   （後隨恆為小偶數帶號 word，推定 operand）、fixed-next 型（後隨
+   詞彙極小，推定固定序列/idiom）、mixed 型；blob 頭 token 41 類與
+   第二 token 詞彙；尾 token 與 descriptor a 的公式關係
+   （end=-(a+80) 命中率）；descriptor 表 token 出現在自身 blob
+   （6885/6885，推定參照表）。語意不命名，維持未支援。
+3. DFM NE 內嵌：語料擴至 samples 全樹（含 _dl，r27 排除）+ zip
+   巢狀成員（深度 2）+ /tmp VB4 目錄；named resource type 清單
+   （VBFORM 等，非 Delphi 表單型別）；文字 DFM 簽名搜尋；
+   合成「named type = 表單類別名」NE 正對照抽取。真樣本仍 0 維持實驗。
+4. LE type6：同一擴大語料頁型別分母；type6 編/解碼隨機頁壓力
+   （種子固定、合成明標）+ 損壞串流拒絕。真樣本仍 0 維持實驗。
+"""
+import collections
+import hashlib
+import io
+import json
+import math
+import os
+import random
+import re
+import struct
+import sys
+import zipfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WS = os.path.expanduser("~/workspace/win16_decompiler")
+R27 = _R27UNSOLVABLE
+parse_ne_segments=_VB4R22.parse_ne_segments
+vb4_procedures=_VB4R22.vb4_procedures
+scan_controls=_VB4R22.scan_controls
+blob_bytes=_VB425.blob_bytes
+form_records=_VB425.form_records
+
+VB4_SAMPLE_DIR = "/tmp/vb4samples_r21/exe"
+RT_RCDATA = 0x800A
+
+
+def _load_r26():
+    return _R26UNSOLVABLE
+
+
+def s16(x):
+    return x - 65536 if x >= 32768 else x
+
+
+def blob_tokens(blob):
+    return [struct.unpack_from("<H", blob, i)[0]
+            for i in range(0, len(blob) - 1, 2)]
+
+
+# ------------------------------------------------- 1. VB4 事件接線證據
+def control_streams(data):
+    """(control, stream bytes) 清單；stream_len=0 者（run 末筆邊界
+    未知）不列入，與 r27 分母口徑一致。"""
+    out = []
+    for c in scan_controls(data):
+        if c["stream_len"] < 6:
+            continue
+        st = c["file_off"] + 1 + 2 + len(c["name"]) + 1
+        out.append((c, data[st:st + c["stream_len"]]))
+    return out
+
+
+def vb4_event_evidence(per_file):
+    """per_file=[(檔名, data), ...]。尾 v/屬性流前綴/stub-表單配對量化。
+
+    推定明標：幾何 = 類別頭後 u16x4（Left/Top/Width/Height 候選，
+    以值域合理性驗證，非原廠文件）；caption-first 類（0400/13ff）
+    另以長度前綴字串驗證。尾 ff<a><v> 語意未解，不宣稱事件索引。"""
+    ff_internal = ff_tail = 0
+    ff_next_internal = collections.Counter()
+    geom = collections.defaultdict(lambda: [0, 0])
+    caption = {"0400": [0, 0], "13ff": [0, 0]}
+    tail_rows = []          # (file, name, head, a, b, v)
+    groups_total = forms_total = stubs_total = 0
+    group_seg_eq_form_seg = 0
+    for fname, data in per_file:
+        segs = parse_ne_segments(data)
+        procs = vb4_procedures(data)
+        forms = form_records(data, segs)
+        gseg = {}
+        for p in procs:
+            gseg.setdefault(p["group"], p["seg"])
+        groups_total += len(gseg)
+        forms_total += len(forms)
+        stubs_total += len(procs)
+        form_segs = set(f["seg"] for f in forms)
+        group_seg_eq_form_seg += sum(1 for s in gseg.values()
+                                     if s in form_segs)
+        for c, stream in control_streams(data):
+            head = c["stream_head"][:4]
+            tail = R27.parse_control_tail(stream)
+            tail_start = len(stream) - tail["tail_len"] if tail else -1
+            for i, byte in enumerate(stream):
+                if byte != 0xFF:
+                    continue
+                if i == tail_start:
+                    ff_tail += 1
+                else:
+                    ff_internal += 1
+                    if i + 1 < len(stream):
+                        ff_next_internal[stream[i + 1]] += 1
+            if tail:
+                tail_rows.append((fname, c["name"], head, tail["a"],
+                                  tail.get("b"), tail["value"]))
+            if head == "0400" and len(stream) > 4:
+                ln = struct.unpack_from("<H", stream, 2)[0]
+                caption[head][1] += 1
+                caption[head][0] += bool(
+                    0 < ln < 200 and 4 + ln < len(stream)
+                    and all(32 <= x < 127 for x in stream[4:4 + ln]))
+            elif head == "13ff" and len(stream) > 6:
+                ln = struct.unpack_from("<H", stream, 3)[0]
+                caption[head][1] += 1
+                caption[head][0] += bool(
+                    stream[2] == 3 and 0 < ln < 200
+                    and 5 + ln <= len(stream))
+            elif len(stream) >= 10:
+                g = struct.unpack_from("<HHHH", stream, 2)
+                geom[head][1] += 1
+                geom[head][0] += bool(all(x < 30000 for x in g)
+                                      and g[2] > 0 and g[3] > 0)
+    # 尾 v 共享：同檔同 v 的控件數分佈；選單（13ff）v 互異率
+    v_by_file = collections.Counter((r[0], r[5]) for r in tail_rows)
+    menu_rows = [r for r in tail_rows if r[2] == "13ff"]
+    menu_v = collections.Counter((r[0], r[5]) for r in menu_rows)
+    return {
+        "streams": len(tail_rows),
+        "ff_internal": ff_internal, "ff_at_tail": ff_tail,
+        "ff_next_internal_top": [(hex(k), v) for k, v in
+                                 ff_next_internal.most_common(8)],
+        "geometry_prefix_by_head": {
+            h: {"ok": ok, "n": n}
+            for h, (ok, n) in sorted(geom.items(),
+                                     key=lambda x: -x[1][1])},
+        "geometry_ok": sum(v[0] for v in geom.values()),
+        "geometry_n": sum(v[1] for v in geom.values()),
+        "caption_prefix": {h: {"ok": v[0], "n": v[1]}
+                           for h, v in caption.items()},
+        "tail_a_dist": {str(k): v for k, v in sorted(
+            collections.Counter(r[3] for r in tail_rows).items())},
+        "tail_v_shared_keys": sum(1 for v in v_by_file.values() if v > 1),
+        "tail_v_keys": len(v_by_file),
+        "tail_v_max_share": max(v_by_file.values()) if v_by_file else 0,
+        "menu_controls": len(menu_rows),
+        "menu_v_distinct_keys": len(menu_v),
+        "menu_v_shared_keys": sum(1 for v in menu_v.values() if v > 1),
+        "stub_groups": groups_total, "form_records": forms_total,
+        "stubs": stubs_total,
+        "group_seg_in_form_segs": group_seg_eq_form_seg,
+        "note": "ff 內部大量出現（非專屬終止符）；尾 ff<a><v> 推定為"
+                "最後屬性而非事件索引表；v 多控件共享（非逐控件唯一）；"
+                "幾何/caption 前綴為值域驗證推定。事件接線語意未解，"
+                "維持僅偵測，不猜名",
+    }
+
+
+# ------------------------------------------------- 2. VB4 opcode 分組 v2
+def _is_small_even(tok):
+    return tok % 2 == 0 and -2048 <= s16(tok) <= 2048
+
+
+def vb4_opcode_grouping_v2(rows):
+    """rows=[(proc, blob, desc_entries), ...]。後隨行為分組（推定）。
+
+    分組判準（統計、明標）：occ>=200 的 token 中，
+    operand-next = 後隨 small-even 比例 >=0.99；
+    fixed-next = 後隨 distinct <=4 且非 operand-next；
+    其餘 mixed。語意不命名。"""
+    follow = collections.defaultdict(collections.Counter)
+    occ = collections.Counter()
+    heads = collections.Counter()
+    second_by_head = collections.defaultdict(collections.Counter)
+    end_formula = collections.Counter()
+    end_neg = end_total = 0
+    desc_entries = desc_in_own = 0
+    bigram = collections.Counter()
+    prev_count = collections.Counter()
+    short_blobs = collections.Counter()
+    for proc, blob, entries in rows:
+        toks = blob_tokens(blob)
+        if not toks:
+            short_blobs["empty"] += 1
+            continue
+        if len(blob) <= 12:
+            short_blobs[blob.hex()] += 1
+        heads[toks[0]] += 1
+        if len(toks) >= 2:
+            second_by_head[toks[0]][toks[1]] += 1
+        for x, y in zip(toks, toks[1:]):
+            follow[x][y] += 1
+            occ[x] += 1
+            bigram[(x, y)] += 1
+            prev_count[x] += 1
+        end = s16(toks[-1])
+        end_total += 1
+        if -400 <= end < 0:
+            end_neg += 1
+            end_formula[end + proc["descriptor"]["a"]] += 1
+        tok_set = set(toks)
+        for token, _typ in entries:
+            desc_entries += 1
+            desc_in_own += token in tok_set
+    groups = {"operand_next": [], "fixed_next": [], "mixed": []}
+    for tok, n in occ.most_common():
+        if n < 200:
+            continue
+        f = follow[tok]
+        small = sum(v for k, v in f.items() if _is_small_even(k))
+        rec = {"token": hex(tok), "occ": n,
+               "follow_distinct": len(f),
+               "follow_small_even_frac": round(small / n, 3),
+               "follow_top": [(hex(k), v) for k, v in f.most_common(3)]}
+        if small / n >= 0.99:
+            groups["operand_next"].append(rec)
+        elif len(f) <= 4:
+            groups["fixed_next"].append(rec)
+        else:
+            groups["mixed"].append(rec)
+    tot_big = sum(bigram.values())
+    cond_ent = -sum(v / tot_big * math.log2(v / prev_count[a])
+                    for (a, _b), v in bigram.items()) if tot_big else 0.0
+    return {
+        "blobs": len(rows),
+        "head_token_distinct": len(heads),
+        "head_top": [(hex(k), v) for k, v in heads.most_common(12)],
+        "head_second_vocab": {
+            hex(h): {"n": sum(second_by_head[h].values()),
+                     "second_distinct": len(second_by_head[h]),
+                     "second_small_even_frac": round(
+                         sum(v for k, v in second_by_head[h].items()
+                             if _is_small_even(k))
+                         / max(1, sum(second_by_head[h].values())), 3)}
+            for h, _n in heads.most_common(12)},
+        "follow_groups_occ_ge_200": {
+            k: {"count": len(v), "tokens": v[:20]}
+            for k, v in groups.items()},
+        "bigram_pairs": tot_big, "bigram_distinct": len(bigram),
+        "bigram_conditional_entropy": round(cond_ent, 3),
+        "end_token_total": end_total, "end_token_neg_small": end_neg,
+        "end_plus_desc_a_top": [(k, v) for k, v in
+                                end_formula.most_common(6)],
+        "end_eq_neg_a_plus_80": end_formula.get(-80, 0),
+        "desc_entries": desc_entries,
+        "desc_token_in_own_blob": desc_in_own,
+        "short_blobs_le12_top": short_blobs.most_common(8),
+        "note": "後隨行為分組為統計推定（operand/fixed/mixed）；"
+                "end=-(a+80) 為公式命中統計；descriptor token 全在"
+                "自身 blob 推定參照表。opcode 語意不命名，維持未支援",
+    }
+
+
+# ------------------------------------------------- 3/4. 擴大語料 DFM + LE
+_BINARY_RE = re.compile(r"\.(exe|dll|ocx|vbx|com|sys|drv|ovl)$", re.I)
+_TEXT_DFM_RE = re.compile(rb"(?m)^\s*object\s+\w+\s*:\s*T\w+")
+
+
+def _iter_zip_members(data, label, depth):
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        return
+    for info in zf.infolist():
+        if info.is_dir() or info.file_size > 64 * 1024 * 1024:
+            continue
+        name = info.filename
+        if name.lower().endswith(".zip") and depth < 2:
+            try:
+                inner = zf.read(name)
+            except Exception:  # noqa: BLE001
+                continue
+            yield from _iter_zip_members(
+                inner, "%s!%s" % (label, name), depth + 1)
+        elif _BINARY_RE.search(name):
+            try:
+                yield ("%s!%s" % (label, name), zf.read(name))
+            except Exception:  # noqa: BLE001
+                continue
+
+
+def iter_corpus_v2():
+    """samples 全樹（含 _dl，r27 排除）binary + zip 成員（巢狀深度 2）
+    + /tmp VB4 目錄。iso/img 未掃（明標）。"""
+    samples_root = os.path.join(WS, "samples")
+    for dirpath, _dirs, names in os.walk(samples_root):
+        for name in sorted(names):
+            path = os.path.join(dirpath, name)
+            try:
+                data = open(path, "rb").read()  # noqa: SIM115
+            except OSError:
+                continue
+            if name.lower().endswith(".zip"):
+                yield from _iter_zip_members(
+                    data, "zip:" + os.path.relpath(path, samples_root), 1)
+            elif _BINARY_RE.search(name):
+                yield ("samples:" + os.path.relpath(path, samples_root),
+                       data)
+    if os.path.isdir(VB4_SAMPLE_DIR):
+        for name in sorted(os.listdir(VB4_SAMPLE_DIR)):
+            if not re.search(r"\.(exe|dll|ocx|vbx)$", name, re.I):
+                continue
+            try:
+                data = open(os.path.join(VB4_SAMPLE_DIR, name),
+                            "rb").read()  # noqa: SIM115
+            except OSError:
+                continue
+            yield ("vb4tmp:" + name, data)
+
+
+def measure_corpus_v2():
+    kinds = collections.Counter()
+    hashes = set()
+    named_types = collections.Counter()
+    ne_files = ne_table = rcdata = tpf0_files = tpf0_res = dfm_found = 0
+    text_dfm_files = 0
+    le_headers, page_types = [], collections.Counter()
+    scanned = 0
+    for label, data in iter_corpus_v2():
+        scanned += 1
+        hashes.add(hashlib.sha256(data).hexdigest())
+        kind = R27.classify_mz(data)
+        kinds[kind] += 1
+        if b"TPF0" in data:
+            tpf0_files += 1
+        if _TEXT_DFM_RE.search(data):
+            text_dfm_files += 1
+        if kind == "NE":
+            ne_files += 1
+            res = R27.extract_dfm_from_ne_v2(data)
+            ne_table += bool(res["diag"]["has_table"])
+            rcdata += sum(1 for r in res["resources"]
+                          if r["type_id"] == RT_RCDATA)
+            tpf0_res += res["tpf0_in_resources"]
+            dfm_found += len(res["dfm"])
+            for r in res["resources"]:
+                if r["type_name"]:
+                    named_types[r["type_name"]] += 1
+        for info in R27.find_le_lx_headers(data):
+            le_headers.append(dict(info, source=label))
+            page_types.update({int(k): v for k, v in
+                               info["page_types"].items()})
+    return {
+        "files_scanned": scanned, "unique_contents": len(hashes),
+        "kinds": dict(kinds), "pe_refused_count": kinds.get("PE", 0),
+        "corpus_note": "samples 全樹含 _dl + zip 巢狀深度2 + vb4tmp；"
+                       "iso/img 未掃明標",
+        "dfm_ne": {
+            "ne_files": ne_files, "ne_with_resource_table": ne_table,
+            "rt_rcdata_resources": rcdata,
+            "named_type_distinct": len(named_types),
+            "named_type_top": named_types.most_common(15),
+            "tpf0_in_files": tpf0_files,
+            "tpf0_in_ne_resources": tpf0_res,
+            "text_dfm_signature_files": text_dfm_files,
+            "dfm_extracted": dfm_found,
+            "degree": "實驗（擴大語料+named type 清單+文字 DFM 搜尋；"
+                      "本地真樣本 0，Delphi 1 NE 真資源未驗證）"
+            if dfm_found == 0 else "實驗（真樣本已抽出，待逐項驗證）",
+        },
+        "le_type6": {
+            "headers_found": len(le_headers),
+            "page_types_total": {str(k): v for k, v in
+                                 sorted(page_types.items())},
+            "pages_total": sum(page_types.values()),
+            "type6_pages": page_types.get(6, 0),
+            "header_sources": [h["source"] for h in le_headers],
+            "degree": "實驗（擴大語料分母；type6 真樣本 0，未驗證）"
+            if page_types.get(6, 0) == 0
+            else "實驗（type6 真樣本已定位，待解碼驗證）",
+        },
+    }
+
+
+def build_named_type_ne(type_name, res_id, blob, shift=4):
+    """自製 NE（合成明標）：named resource type（Delphi 表單類別名
+    形式，如 TFORM1）+ 單一資源。供 v2 抽取正對照。"""
+    unit = 1 << shift
+    # table: shift + group(type_off,count,reserved) + entry + 0 + names
+    type_name_b = type_name.encode("ascii")
+    table_len = 2 + 8 + 12 + 2
+    type_off = table_len
+    names = bytes([len(type_name_b)]) + type_name_b
+    ne_off, rsrc_off = 0x40, 64
+    data_start = ne_off + rsrc_off + table_len + len(names)
+    data_start = (data_start + unit - 1) // unit * unit
+    length_units = (len(blob) + unit - 1) // unit
+    table = struct.pack("<H", shift)
+    table += struct.pack("<HHI", type_off, 1, 0)
+    table += struct.pack("<HHHHI", data_start // unit, length_units,
+                         0, 0x8000 | res_id, 0)
+    table += struct.pack("<H", 0) + names
+    header = bytearray(64)
+    header[0:2] = b"NE"
+    struct.pack_into("<H", header, 36, rsrc_off)
+    struct.pack_into("<H", header, 38, rsrc_off + table_len + len(names))
+    mz = bytearray(ne_off)
+    mz[0:2] = b"MZ"
+    struct.pack_into("<I", mz, 0x3C, ne_off)
+    out = bytes(mz) + bytes(header) + table
+    out += b"\x00" * (data_start - len(out))
+    out += blob + b"\x00" * (length_units * unit - len(blob))
+    return out
+
+
+def synthetic_dfm_named_type():
+    r26 = _load_r26()
+    dfm = r26.build_minimal_dfm()
+    ne = build_named_type_ne("TFORM1", 1, dfm)
+    res = R27.extract_dfm_from_ne_v2(ne)
+    return {"dfm_found": len(res["dfm"]),
+            "type_name": res["dfm"][0]["type_name"] if res["dfm"] else None,
+            "note": "合成正對照（named type=TFORM1），非真樣本"}
+
+
+def le_type6_stress(seed=28, pages=50):
+    """type6 編/解碼隨機頁壓力（合成明標）：r26 encoder + r23 decoder。"""
+    r26 = _load_r26()
+    from queue23 import lx_type6_decode
+    rng = random.Random(seed)
+    ok = 0
+    for i in range(pages):
+        kind = i % 5
+        if kind == 0:
+            page = bytes(rng.randrange(256) for _ in range(4096))
+        elif kind == 1:
+            page = (b"pattern-%d " % i) * 400
+            page = page[:4096]
+        elif kind == 2:
+            page = bytes(rng.choice(b"abcd") for _ in range(4096))
+        elif kind == 3:
+            page = bytes(4096)
+        else:
+            page = bytearray(rng.randrange(256) for _ in range(2048))
+            page = bytes(page) + bytes(page)
+        encoded, _stats = r26.lx_type6_encode(page)
+        decoded, _consumed = lx_type6_decode(encoded, len(page))
+        ok += decoded == page
+    # 損壞串流拒絕（截斷）
+    rejected = 0
+    for raw in (b"\xff", b"\x00\x01", b""):
+        try:
+            lx_type6_decode(raw, 4096)
+        except Exception:  # noqa: BLE001
+            rejected += 1
+    return {"pages": pages, "roundtrip_ok": ok,
+            "truncated_rejected": rejected, "truncated_total": 3,
+            "note": "合成往返壓力（種子 28），非真 linker 產物"}
+
+
+# ------------------------------------------------- 量化入口
+def measure_vb4(sample_dir=VB4_SAMPLE_DIR):
+    r26 = _load_r26()
+    results_path = os.path.join(WS, "reports/round22_vb4/results.json")
+    samples = json.load(open(results_path, encoding="utf-8"))["samples"]
+    per_file, rows = [], []
+    hash_ok = 0
+    for s in samples:
+        path = os.path.join(sample_dir, s["file"])
+        if not os.path.exists(path):
+            continue
+        data = open(path, "rb").read()  # noqa: SIM115
+        hash_ok += hashlib.sha256(data).hexdigest() == s["sha256"]
+        per_file.append((s["file"], data))
+        segs = parse_ne_segments(data)
+        for p in vb4_procedures(data):
+            if not p["descriptor"]:
+                continue
+            t = r26.vb4_descriptor_table_v2(data, segs, p["descriptor"])
+            entries = [(e["token"], e["type"]) for e in t["entries"]] \
+                if t.get("valid") else []
+            rows.append((p, blob_bytes(data, segs, p["descriptor"]),
+                         entries))
+    return {
+        "samples_total": len(samples), "samples_present": len(per_file),
+        "samples_sha256_match_r22": hash_ok,
+        "event_evidence": vb4_event_evidence(per_file),
+        "opcode_grouping_v2": vb4_opcode_grouping_v2(rows),
+        "degree": {
+            "event_wiring": "僅偵測（尾形狀完+屬性流前綴文法+"
+                            "v 共享反證；索引語意未解，不猜名）",
+            "opcode_semantics": "未支援（後隨行為分組+尾公式+"
+                                "descriptor 參照證據；語意不命名）",
+        },
+    }
+
+
+def measure_all():
+    return {"round": 28, "prototype": "B_完全不能解項",
+            "vb4": measure_vb4(), "corpus": measure_corpus_v2(),
+            "synthetic_dfm_named_type": synthetic_dfm_named_type(),
+            "le_type6_stress": le_type6_stress()}
+
+
+if __name__ == "__main__":
+    result = measure_all()
+    out_path = os.path.join(HERE, "量化_unsolvable.json")
+    with open(out_path, "w", encoding="utf-8") as fh:
+        json.dump(result, fh, ensure_ascii=False, indent=1, default=str)
+    v, c = result["vb4"], result["corpus"]
+    e, o = v["event_evidence"], v["opcode_grouping_v2"]
+    print("wrote", out_path)
+    print("VB4 samples", v["samples_present"], "/", v["samples_total"],
+          "sha match", v["samples_sha256_match_r22"])
+    print("event streams", e["streams"], "ff internal/tail",
+          e["ff_internal"], e["ff_at_tail"], "geom",
+          e["geometry_ok"], "/", e["geometry_n"], "caption",
+          e["caption_prefix"], "v shared keys", e["tail_v_shared_keys"],
+          "/", e["tail_v_keys"], "menu v", e["menu_v_distinct_keys"],
+          "/", e["menu_controls"], "groups/forms",
+          e["stub_groups"], e["form_records"])
+    print("opcode head distinct", o["head_token_distinct"],
+          "groups", {k: v2["count"] for k, v2 in
+                     o["follow_groups_occ_ge_200"].items()},
+          "end formula", o["end_eq_neg_a_plus_80"], "/",
+          o["end_token_neg_small"], "desc in own",
+          o["desc_token_in_own_blob"], "/", o["desc_entries"])
+    print("corpus", c["files_scanned"], c["kinds"])
+    print("DFM ne", c["dfm_ne"]["ne_files"], "rcdata",
+          c["dfm_ne"]["rt_rcdata_resources"], "tpf0",
+          c["dfm_ne"]["tpf0_in_files"], "textdfm",
+          c["dfm_ne"]["text_dfm_signature_files"], "named types",
+          c["dfm_ne"]["named_type_top"][:5])
+    print("LE headers", c["le_type6"]["headers_found"], "pages",
+          c["le_type6"]["pages_total"], c["le_type6"]["page_types_total"],
+          "type6", c["le_type6"]["type6_pages"])
+    print("synth dfm", result["synthetic_dfm_named_type"],
+          "le stress", result["le_type6_stress"])
+'''
+
+_R28_CACHE = None
+_R28_STATS = collections.Counter()
+_R28_CPU_INSTALLED = False
+
+def _r28_load():
+    global _R28_CACHE
+    if _R28_CACHE is not None: return _R28_CACHE
+    import types as _types
+    def _mk(name, code, extra=None):
+        mod = _types.ModuleType(name)
+        mod.__dict__["__file__"] = "<win16_decompiler:%s>" % name
+        if extra: mod.__dict__.update(extra)
+        exec(compile(code, mod.__dict__["__file__"], "exec"), mod.__dict__)
+        return mod
+    cpu = _mk("_r28_cpu", _R28_SRC_CPU)
+    goto = _mk("_r28_goto", _R28_SRC_GOTO,
+               {"_GOTO22": _r22_load()["goto"], "_GOTO24": _r24_load()["goto"],
+                "_PG27": _r27_load()["goto"]})
+    queue = _mk("_r28_queue", _R28_SRC_QUEUE,
+                {"_PQ27": _r27_load()["queue"]})
+    unsolvable = _mk("_r28_unsolvable", _R28_SRC_UNSOLVABLE,
+                     {"_VB4R22": _r22_load()["vb4"],
+                      "_VB425": _r25_load()["vb4"],
+                      "_R27UNSOLVABLE": _r27_load()["unsolvable"],
+                      "_R26UNSOLVABLE": _r26_load()["unsolvable"]})
+    _R28_CACHE = {"cpu": cpu, "goto": goto, "queue": queue,
+                  "unsolvable": unsolvable}
+    return _R28_CACHE
+
+def _r28_ensure_cpu():
+    global _R28_CPU_INSTALLED
+    if _R28_CPU_INSTALLED: return
+    _R28_CPU_INSTALLED = True
+    try:
+        _r28_load()["cpu"].install(sys.modules[__name__])
+        _R28_STATS["cpu_installed"] += 1
+    except Exception:
+        _R28_STATS["cpu_install_error"] += 1
+
+def _r28_apply_types(codes, names):
+    fs = [{"name": n, "code": c} for n, c in zip(names, codes)]
+    applied, detail, ctrl, audit_fail = \
+        _r28_load()["queue"].apply_strong28(fs)
+    _R28_STATS["type_applied"] += len(applied)
+    _R28_STATS["type_audit_fail"] += audit_fail
+    if not applied:
+        return codes
+    by_name = {}
+    for d in detail:
+        by_name.setdefault(d["func"], []).append(d)
+    out = []
+    for n, c in zip(names, codes):
+        for d in by_name.get(n, []):
+            head, sep, rest = c.partition("\n{")
+            new_head, nsub = re.subn(
+                r"\bint\s+" + re.escape(d["param"]) + r"\b",
+                d["type"] + " " + d["param"], head, count=1)
+            if nsub == 1:
+                c = new_head + sep + rest
+        out.append(c)
+    return out

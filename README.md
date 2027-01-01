@@ -2,7 +2,7 @@
 
 單一 Python 檔案、免安裝的 16-bit 反編譯器：把 Windows 3.x NE 與 DOS MZ/COM 程式還原成可讀的偽 C。介面預設繁體中文，可切換 English。
 
-> 狀態：第二十五輪（2027-01-01），62,017 行，489 項測試全過。
+> 狀態：第二十八輪（2027-01-01），71,914 行，513 項測試全過。
 
 ![繁中 GUI](screenshots/gui_zh.png)
 
@@ -47,17 +47,17 @@ Hex-Rays 明文不支援 16-bit 函式偽 C；IDA 能載入 NE 反組譯，但�
 
 ![量化表](screenshots/benchmark_table.png)
 
-| 指標 | 本工具（第二十五輪） | Ghidra 12.2 |
+| 指標 | 本工具（第二十八輪） | Ghidra 12.2 |
 |---|---:|---:|
 | 覆蓋率 | **95.34%** | 75.96% |
-| goto 殘留 | 1,848（數字較低，但收益約 87% 為 flag 物化、非真結構化） | 2,641 |
+| goto 殘留 | 1,636（數字較低，但整體主要靠 flag 物化、非真結構化；第二十六至二十八輪增量為真結構化） | 2,641 |
 | 函式 | 7,182 | 6,020（我們含替代入口/碎片殘留，邊界仍輸） |
-| switch | 293（jump_table 約 165 ≈ Ghidra，餘為推定鏈口徑） | 162 |
+| switch | 221（jump_table 約 165 ≈ Ghidra，地板 189 證明、餘為推定鏈口徑） | 162 |
 | 打包檔（PRE2） | 脫殼後 439 函式 | 1 函式 |
 | Big5 繁中字串（WINMINE_TC） | 24 | 0 |
 | CRT 簽名命名 | 266 | 0 |
 
-誠實結論：**goto 數字已低於 Ghidra，但主要靠 flag 物化，不宣稱結構化超越；真結構化、型別成熟度、函式邊界、switch 口徑仍 Ghidra 勝。16-bit 專門化（覆蓋、脫殼、Big5、CRT、Win16 語意、單檔免安裝繁中）本工具勝。**
+誠實結論：**goto 數字已低於 Ghidra，但整體主要靠 flag 物化，不宣稱結構化超越；真結構化、型別成熟度（arg 37.7%）、函式邊界、switch 口徑仍 Ghidra 勝。16-bit 專門化（覆蓋、脫殼、Big5、CRT、Win16 語意、單檔免安裝繁中）本工具勝。** CPU 全量量測受共享機負載污染，不下速度結論。
 
 ## 安裝與使用
 
@@ -111,7 +111,7 @@ Hex-Rays explicitly does not support 16-bit pseudo-C; this tool fills that gap (
 
 Highlights: static unpacking (LZEXE/PKLITE/DIET/EXEPACK/UPX, never executes samples), CFG graph with minimap and node grouping, proximity browser, three switch forms with WM_ labels, CRT signatures (marked as inference), 600 Win16 API prototypes with type propagation, Structures/Enums, U/D/C/A incremental reanalysis, project save/load, IDA-aligned shortcuts, GUI + CLI export.
 
-Measured on the same 30-file set vs Ghidra 12.2 (round 25, 62,017 lines, 489 tests): coverage 95.34% vs 75.96% (ours), residual goto 1,848 vs 2,641 (numerically lower, but ~87% of the gain is flag materialization, not true structuring — no claim of surpassing Ghidra), switch 293 vs 162, packed PRE2 439 vs 1 functions, Big5 strings 24 vs 0, CRT naming 266 vs 0. Honest summary: Ghidra wins true structuring/types/boundaries; this tool wins 16-bit specialization. PE is explicitly rejected; LE/LX is experimental; VB4 events are detection-only and its opcodes unsupported; LZX unpacking verified on self-produced genuine-format samples (27/27), historical samples unverified; Windows real-machine GUI untested.
+Measured on the same 30-file set vs Ghidra 12.2 (round 28, 71,914 lines, 513 tests): coverage 95.34% vs 75.96% (ours), residual goto 1,636 vs 2,641 (numerically lower, but overall still mainly flag materialization, not true structuring — no claim of surpassing Ghidra; rounds 26-28 increments were true structuring), switch 221 vs 162, CPU timing polluted by shared-machine load (no speed conclusion), packed PRE2 439 vs 1 functions, Big5 strings 24 vs 0, CRT naming 266 vs 0. Honest summary: Ghidra wins true structuring/types/boundaries; this tool wins 16-bit specialization. PE is explicitly rejected; LE/LX is experimental; VB4 events are detection-only and its opcodes unsupported; LZX unpacking verified on self-produced genuine-format samples (27/27), historical samples unverified; Windows real-machine GUI untested.
 
 ```bash
 python3 win16_decompiler.py                 # GUI

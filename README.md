@@ -2,7 +2,7 @@
 
 單一 Python 檔案、免安裝的 16-bit 反編譯器：把 Windows 3.x NE 與 DOS MZ/COM 程式還原成可讀的偽 C。介面預設繁體中文，可切換 English。
 
-> 狀態：第十九輪（2026-12-31），41,623 行，290 項測試全過。第二十輪（朝 Ghidra 準確度）進行中，數字會再更新。
+> 狀態：第二十五輪（2027-01-01），62,017 行，489 項測試全過。
 
 ![繁中 GUI](screenshots/gui_zh.png)
 
@@ -15,7 +15,7 @@ Hex-Rays 明文不支援 16-bit 函式偽 C；IDA 能載入 NE 反組譯，但�
 ## 功能
 
 - 格式：Win3.1 NE exe/dll（完整）、DOS MZ、.COM、SYS/DRV、overlay 報告；LE/LX 實驗級
-- 自動靜態脫殼：LZEXE、PKLITE（含 NE 與變體）、DIET、EXEPACK、UPX（DOS）——只靜態解壓，絕不執行樣本
+- 自動靜態脫殼：LZEXE、PKLITE（含 NE 與變體）、DIET、EXEPACK、UPX（DOS）、LZX（自產真格式 27/27 逐位元驗證，歷史流通樣本未驗證）——只靜態解壓，絕不執行樣本
 - 反組譯、CFG Graph（分層佈局/小地圖/節點分組摺疊）、Proximity 鄰近圖、偽 C、Hex 修補
 - switch 三型態還原（jump table / cmp chain / sub chain）、WM_ 訊息標籤
 - CRT 簽名（自有表，命中皆標推定）、Win16 API 原型 600 支、型別傳播
@@ -31,9 +31,13 @@ Hex-Rays 明文不支援 16-bit 函式偽 C；IDA 能載入 NE 反組譯，但�
 | 類別 | 成熟度 |
 |---|---|
 | NE Win16 | 完整 |
-| MZ / COM / 六種脫殼 / SYS-DRV / QuickBasic 命名 / overlay | 可用 |
+| MZ / COM / 七種脫殼（含 LZX）/ SYS-DRV / QuickBasic 命名 / overlay | 可用 |
 | LE/LX（DOS extender） | 實驗+（偽 C 結構化較弱） |
-| LZX、Clipper/FoxPro/VB p-code | 僅偵測（p-code 邏輯未還原） |
+| Clipper / FoxPro 語意偽碼 | 可用（原型，B 級推定明標） |
+| VB4-16 識別/表單名/程序邊界 | 可用；descriptor 表/偽 Basic 實驗；事件僅偵測、opcode 未支援 |
+| QuickBasic 偽 BASIC | 實驗（clean 99.78%，可重編譯 0/4 未驗證） |
+| Turbo Pascal 識別 | 可用；pseudo-Pascal 實驗 |
+| Delphi DFM（文字/1995 真 .DFM） | 可用；Delphi 1 NE 內嵌未驗證 |
 | PE（Win32/64） | 明確拒絕，請用 Ghidra/IDA |
 | Turbo Pascal 專屬、LIF/PAK 壓縮、Borland near malloc/scanf 簽名 | 未支援/無樣本 |
 
@@ -43,17 +47,17 @@ Hex-Rays 明文不支援 16-bit 函式偽 C；IDA 能載入 NE 反組譯，但�
 
 ![量化表](screenshots/benchmark_table.png)
 
-| 指標 | 本工具（第十九輪） | Ghidra 12.2 |
+| 指標 | 本工具（第二十五輪） | Ghidra 12.2 |
 |---|---:|---:|
 | 覆蓋率 | **95.34%** | 75.96% |
-| goto 殘留 | 14,031 | **2,641（我們 5.3 倍，輸）** |
-| 函式 | 7,215 | 6,020（我們含碎片殘留） |
-| switch | 324 | 162（我們過報，口徑差明標） |
+| goto 殘留 | 1,848（數字較低，但收益約 87% 為 flag 物化、非真結構化） | 2,641 |
+| 函式 | 7,182 | 6,020（我們含替代入口/碎片殘留，邊界仍輸） |
+| switch | 293（jump_table 約 165 ≈ Ghidra，餘為推定鏈口徑） | 162 |
 | 打包檔（PRE2） | 脫殼後 439 函式 | 1 函式 |
 | Big5 繁中字串（WINMINE_TC） | 24 | 0 |
 | CRT 簽名命名 | 266 | 0 |
 
-誠實結論：**通用反編譯品質（結構化、型別）Ghidra 勝；16-bit 專門化（覆蓋、脫殼、Big5、CRT、Win16 語意、單檔免安裝繁中）本工具勝。** 未超越 Ghidra，差距逐輪縮小中。
+誠實結論：**goto 數字已低於 Ghidra，但主要靠 flag 物化，不宣稱結構化超越；真結構化、型別成熟度、函式邊界、switch 口徑仍 Ghidra 勝。16-bit 專門化（覆蓋、脫殼、Big5、CRT、Win16 語意、單檔免安裝繁中）本工具勝。**
 
 ## 安裝與使用
 
@@ -107,7 +111,7 @@ Hex-Rays explicitly does not support 16-bit pseudo-C; this tool fills that gap (
 
 Highlights: static unpacking (LZEXE/PKLITE/DIET/EXEPACK/UPX, never executes samples), CFG graph with minimap and node grouping, proximity browser, three switch forms with WM_ labels, CRT signatures (marked as inference), 600 Win16 API prototypes with type propagation, Structures/Enums, U/D/C/A incremental reanalysis, project save/load, IDA-aligned shortcuts, GUI + CLI export.
 
-Measured on the same 30-file set vs Ghidra 12.2: coverage 95.34% vs 75.96% (ours), residual goto 14,031 vs 2,641 (Ghidra, 5.3x better), packed PRE2 439 vs 1 functions, Big5 strings 24 vs 0, CRT naming 266 vs 0. Honest summary: Ghidra wins generic structuring/types; this tool wins 16-bit specialization. PE is explicitly rejected; LE/LX is experimental; Clipper/FoxPro/VB p-code is detection-only.
+Measured on the same 30-file set vs Ghidra 12.2 (round 25, 62,017 lines, 489 tests): coverage 95.34% vs 75.96% (ours), residual goto 1,848 vs 2,641 (numerically lower, but ~87% of the gain is flag materialization, not true structuring — no claim of surpassing Ghidra), switch 293 vs 162, packed PRE2 439 vs 1 functions, Big5 strings 24 vs 0, CRT naming 266 vs 0. Honest summary: Ghidra wins true structuring/types/boundaries; this tool wins 16-bit specialization. PE is explicitly rejected; LE/LX is experimental; VB4 events are detection-only and its opcodes unsupported; LZX unpacking verified on self-produced genuine-format samples (27/27), historical samples unverified; Windows real-machine GUI untested.
 
 ```bash
 python3 win16_decompiler.py                 # GUI
